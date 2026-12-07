@@ -14,6 +14,7 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.detekt) apply false
     alias(libs.plugins.nexus)
+    alias(libs.plugins.kover)
 }
 
 tasks.register<Delete>("clean") {
@@ -92,6 +93,19 @@ subprojects {
     // Kotlin 2.2 changed how interface default methods compile. Keep the old bytecode for binary compatibility.
     tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile>().configureEach {
         compilerOptions.jvmDefault.set(org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode.DISABLE)
+    }
+}
+
+// Test coverage for the publishable SDK modules: JVM tests of :core and release unit tests of the
+// Android modules. Run the tests first, then `./gradlew :koverXmlReportSdk :koverLogSdk`.
+val coveredModules = setOf(":core", ":android") + project(":integrations").subprojects.map { it.path }
+kover {
+    merge {
+        subprojects { it.path in coveredModules }
+        createVariant("sdk") {
+            add("jvm", optional = true)
+            add("release", optional = true)
+        }
     }
 }
 
