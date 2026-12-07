@@ -13,6 +13,7 @@ buildscript {
             classpath("org.bitbucket.b_c:jose4j:0.9.6")
             classpath("org.jdom:jdom2:2.0.6.1")
             classpath("org.apache.commons:commons-lang3:3.18.0")
+            classpath("com.google.guava:guava:33.7.2-jre")
         }
     }
 }
@@ -120,6 +121,10 @@ subprojects {
             if (requested.group == "org.apache.httpcomponents" && requested.name == "httpclient") {
                 useVersion("4.5.14")
                 because("Patch GHSA-7r82-7xv7-xcpj and align lint httpclient with buildscript version")
+            }
+            if (requested.group == "com.google.guava" && requested.name == "guava") {
+                useVersion("33.7.2-jre")
+                because("Patch GHSA-xxph-c9ww-hj94 in transitive Guava pulled by AGP lint tooling")
             }
         }
     }
