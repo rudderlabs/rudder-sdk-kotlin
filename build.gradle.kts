@@ -12,6 +12,7 @@ buildscript {
             classpath("org.bouncycastle:bcutil-jdk18on:1.87")
             classpath("org.bitbucket.b_c:jose4j:0.9.6")
             classpath("org.jdom:jdom2:2.0.6.1")
+            classpath("org.apache.commons:commons-lang3:3.18.0")
         }
     }
 }
@@ -101,7 +102,7 @@ subprojects {
             }
         }
     }
-    // Patch vulnerable transitive BouncyCastle dependencies in internal build/lint tooling classpaths.
+    // Patch vulnerable transitive dependencies in internal build/lint tooling classpaths.
     configurations.matching {
         it.name in setOf("androidLintTool", "kotlinBouncyCastleConfiguration")
     }.configureEach {
@@ -111,6 +112,14 @@ subprojects {
             ) {
                 useVersion("1.87")
                 because("Patch transitive BouncyCastle vulnerabilities in AGP/Kotlin build tooling (SDK-7136)")
+            }
+            if (requested.group == "org.apache.commons" && requested.name == "commons-lang3") {
+                useVersion("3.18.0")
+                because("Patch GHSA-j288-q9x7-2f5v in transitive commons-lang3 pulled by AGP lint tooling")
+            }
+            if (requested.group == "org.apache.httpcomponents" && requested.name == "httpclient") {
+                useVersion("4.5.14")
+                because("Patch GHSA-7r82-7xv7-xcpj and align lint httpclient with buildscript version")
             }
         }
     }
