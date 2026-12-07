@@ -86,7 +86,7 @@ subprojects {
         dependsOn(rootProject.tasks.named("setupGitHooks"))
     }
     // AGP 9 disables unit tests for non-tested build types (such as release) by default.
-    // CI runs testReleaseUnitTest and collects Kover coverage from the release variant.
+    // Keep release unit tests enabled for Android libraries (CI + Kover) and the sample app.
     plugins.withId("com.android.library") {
         extensions.configure<com.android.build.api.variant.LibraryAndroidComponentsExtension> {
             beforeVariants(selector().withBuildType("release")) { variant ->
@@ -94,14 +94,23 @@ subprojects {
             }
         }
     }
-    // Patch vulnerable transitive BouncyCastle dependencies in AGP's internal lint tool classpath.
-    configurations.matching { it.name == "androidLintTool" }.configureEach {
+    plugins.withId("com.android.application") {
+        extensions.configure<com.android.build.api.variant.ApplicationAndroidComponentsExtension> {
+            beforeVariants(selector().withBuildType("release")) { variant ->
+                variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
+            }
+        }
+    }
+    // Patch vulnerable transitive BouncyCastle dependencies in internal build/lint tooling classpaths.
+    configurations.matching {
+        it.name in setOf("androidLintTool", "kotlinBouncyCastleConfiguration")
+    }.configureEach {
         resolutionStrategy.eachDependency {
             if (requested.group == "org.bouncycastle" &&
-                requested.name in setOf("bcprov-jdk18on", "bcpkix-jdk18on", "bcutil-jdk18on")
+                requested.name in setOf("bcprov-jdk18on", "bcpkix-jdk18on", "bcutil-jdk18on", "bcpg-jdk18on")
             ) {
                 useVersion("1.87")
-                because("Patch transitive BouncyCastle vulnerabilities in AGP lint tooling (SDK-7136)")
+                because("Patch transitive BouncyCastle vulnerabilities in AGP/Kotlin build tooling (SDK-7136)")
             }
         }
     }
