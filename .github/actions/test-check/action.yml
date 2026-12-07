@@ -51,10 +51,10 @@ runs:
           "$JVM_MODULES" "test"
 
     # Kover instruments the test tasks above, so this step reuses their results.
-    - name: Report and verify coverage
+    - name: Report coverage
       shell: bash
       run: |
-        ./gradlew :koverXmlReportSdk :koverLogSdk :koverVerifySdk
+        ./gradlew :koverXmlReportSdk :koverLogSdk
         line="$(grep -o '<counter type="LINE" missed="[0-9]*" covered="[0-9]*"/>' build/reports/kover/reportSdk.xml | tail -1)"
         missed="$(echo "$line" | sed -E 's/.*missed="([0-9]+)".*/\1/')"
         covered="$(echo "$line" | sed -E 's/.*covered="([0-9]+)".*/\1/')"
@@ -66,6 +66,10 @@ runs:
       with:
         name: coverage-report-${{ github.run_id }}
         path: build/reports/kover/reportSdk.xml
+
+    - name: Verify coverage minimum
+      shell: bash
+      run: ./gradlew :koverVerifySdk
 
     - name: Upload test reports
       if: always()

@@ -111,7 +111,7 @@ kover {
         variant("sdk") {
             verify {
                 rule("Minimum SDK line coverage") {
-                    minBound(80)
+                    minBound(90)
                 }
             }
         }
