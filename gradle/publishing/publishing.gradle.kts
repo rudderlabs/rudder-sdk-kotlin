@@ -156,8 +156,9 @@ configure<PublishingExtension> {
                         if (dep.name == "unspecified") return
 
                         if (dep is org.gradle.api.artifacts.ProjectDependency) {
-                            val depConfig = getModuleConfig(dep.dependencyProject.name)
-                            val depVersion = resolveDepVersion(dep.dependencyProject.name, isApiDep = scope == "compile")
+                            val depName = dep.path.substringAfterLast(':')
+                            val depConfig = getModuleConfig(depName)
+                            val depVersion = resolveDepVersion(depName, isApiDep = scope == "compile")
                             val dependencyNode = dependenciesNode.appendNode("dependency")
                             dependencyNode.appendNode("groupId", depConfig.groupId)
                             dependencyNode.appendNode("artifactId", depConfig.artifactId)
