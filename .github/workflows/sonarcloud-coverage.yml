@@ -35,6 +35,7 @@ jobs:
           jvm_modules: ${{ steps.modules.outputs.jvm_modules }}
 
       - name: Run SonarCloud Analysis
+        if: ${{ !cancelled() && hashFiles('build/reports/kover/reportSdk.xml') != '' }}
         uses: ./.github/actions/sonarcloud-analysis
         with:
           sonar_token: ${{ secrets.SONAR_TOKEN }}
