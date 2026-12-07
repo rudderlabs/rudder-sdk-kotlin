@@ -78,22 +78,25 @@ kotlin {
 tasks {
     val sourceFiles = files("src/main/java", "src/main/kotlin")
 
-    register<Javadoc>("withJavadoc") {
+    val withJavadoc = register<Javadoc>("withJavadoc") {
         isFailOnError = false
 
         setSource(sourceFiles)
 
         // add Android runtime classpath
         classpath += files(androidComponents.sdkComponents.bootClasspath)
+    }
 
-        // add classpath for all dependencies
-        classpath += files(configurations.named("releaseCompileClasspath"))
+    androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+        withJavadoc.configure {
+            classpath += variant.compileClasspath
+        }
     }
 
     register<Jar>("javadocJar") {
         archiveClassifier.set("javadoc")
-        dependsOn(named("withJavadoc"))
-        from(named<Javadoc>("withJavadoc").map { it.destinationDir })
+        dependsOn(withJavadoc)
+        from(withJavadoc.map { it.destinationDir })
     }
 
     register<Jar>("sourcesJar") {
