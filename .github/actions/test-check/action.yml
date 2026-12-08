@@ -66,6 +66,7 @@ runs:
       with:
         name: coverage-report-${{ github.run_id }}
         path: build/reports/kover/reportSdk.xml
+        overwrite: true
 
     - name: Verify coverage minimum
       shell: bash
@@ -76,5 +77,6 @@ runs:
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: test-reports-${{ github.run_id }}
+        overwrite: true
         path: |
           **/build/reports/tests/
