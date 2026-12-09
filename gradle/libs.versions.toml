@@ -24,6 +24,8 @@ facebook-android-sdk = { strictly = "[19.0.0, 20.0.0)", prefer = "19.0.0" }
 android-sdk-ui = { strictly = "[45.0.0, 46.0.0)", prefer = "45.0.0" } #braze
 clevertap-android-sdk = { strictly = "[8.4.1, 9.0.0)", prefer = "8.4.1" }
 userleap-android-sdk = { strictly = "[2.23.0, 3.0.0)", prefer = "2.23.0" }
+# Minimum patched versions of libraries that vendor SDKs bring in.
+gson = "2.8.9"
 fragment-ktx = "1.8.9"
 
 #sample application dependencies
@@ -51,6 +53,7 @@ androidx-navigation-compose = { module = "androidx.navigation:navigation-compose
 firebase-analytics = { module = "com.google.firebase:firebase-analytics" }
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebase-bom" }
 facebook-android = { module = "com.facebook.android:facebook-android-sdk", version.ref = "facebook-android-sdk" }
+gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 foundation = { module = "androidx.compose.foundation:foundation", version.ref = "foundation" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit-bom" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
