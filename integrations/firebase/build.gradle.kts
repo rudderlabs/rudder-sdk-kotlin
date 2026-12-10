@@ -110,6 +110,8 @@ dependencies {
 
     implementation (platform(libs.firebase.bom))
     implementation (libs.firebase.analytics)
+    // Firebase Analytics brings in a vulnerable guava 31.1-android.
+    implementation(libs.guava)
 
     testImplementation(platform(libs.junit.bom))
 
