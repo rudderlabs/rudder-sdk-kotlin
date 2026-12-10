@@ -33,19 +33,14 @@ tasks.withType<Test> {
 
 // For generating SourcesJar and JavadocJar
 tasks {
-    val sourcesJar by creating(Jar::class) {
+    register<Jar>("sourcesJar") {
         dependsOn(JavaPlugin.CLASSES_TASK_NAME)
         archiveClassifier.set("sources")
         from(sourceSets["main"].allSource)
     }
 
-    val javadocJar by creating(Jar::class) {
+    register<Jar>("javadocJar") {
         archiveClassifier.set("javadoc")
-    }
-
-    artifacts {
-        add("archives", sourcesJar)
-        add("archives", javadocJar)
     }
 }
 
@@ -111,6 +106,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
 
     testRuntimeOnly(libs.junit.jupiter.engine)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
 
 apply(from = rootProject.file("gradle/publishing/publishing.gradle.kts"))

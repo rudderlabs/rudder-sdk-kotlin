@@ -3,7 +3,6 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.detekt)
 }
 
@@ -66,38 +65,38 @@ android {
         sourceCompatibility = RudderStackBuildConfig.Build.JAVA_VERSION
         targetCompatibility = RudderStackBuildConfig.Build.JAVA_VERSION
     }
-    kotlin {
-        compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget(RudderStackBuildConfig.Build.JVM_TARGET))
-        }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget(RudderStackBuildConfig.Build.JVM_TARGET))
     }
+    jvmToolchain(RudderStackBuildConfig.Build.JVM_TOOLCHAIN)
 }
 
 // For generating SourcesJar and JavadocJar
 tasks {
-    val sourceFiles = (android.sourceSets["main"].kotlin as com.android.build.gradle.internal.api.DefaultAndroidSourceDirectorySet).srcDirs
+    val sourceFiles = files("src/main/java", "src/main/kotlin")
 
-    register<Javadoc>("withJavadoc") {
+    val withJavadoc = register<Javadoc>("withJavadoc") {
         isFailOnError = false
 
         setSource(sourceFiles)
 
         // add Android runtime classpath
-        android.bootClasspath.forEach { classpath += project.fileTree(it) }
+        classpath += files(androidComponents.sdkComponents.bootClasspath)
+    }
 
-        // add classpath for all dependencies
-        android.libraryVariants.forEach { variant ->
-            variant.javaCompileProvider.get().classpath.files.forEach { file ->
-                classpath += project.fileTree(file)
-            }
+    androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+        withJavadoc.configure {
+            classpath += variant.compileClasspath
         }
     }
 
     register<Jar>("javadocJar") {
         archiveClassifier.set("javadoc")
-        dependsOn(named("withJavadoc"))
-        val destination = named<Javadoc>("withJavadoc").get().destinationDir
-        from(destination)
+        dependsOn(withJavadoc)
+        from(withJavadoc.map { it.destinationDir })
     }
 
     register<Jar>("sourcesJar") {
@@ -129,6 +128,7 @@ dependencies {
     testImplementation(libs.navigation.runtime)
 
     testRuntimeOnly(libs.junit.jupiter.engine)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
 
 apply(from = rootProject.file("gradle/publishing/publishing.gradle.kts"))
