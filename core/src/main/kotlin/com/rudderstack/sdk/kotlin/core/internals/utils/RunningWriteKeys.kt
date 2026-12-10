@@ -14,46 +14,84 @@ import java.lang.ref.WeakReference
 object RunningWriteKeys {
 
     // A plain map under one lock, because the atomic ConcurrentHashMap operations need Android API 24.
-    private val instances = HashMap<String, Holder>()
+    // For each write key: the instance that uses the store, then the instances that wait for it, in order.
+    private val instances = HashMap<String, MutableList<Holder>>()
 
     /**
-     * Returns the running instance for [writeKey] after its start completes, or `null`. A wrapper SDK uses it to share a native instance.
+     * Returns the instance for [writeKey] after its constructor completes, or `null`. A wrapper SDK uses it to share a native instance.
      */
     fun find(writeKey: String): Analytics? = synchronized(instances) {
-        instances[writeKey]?.takeIf { it.started }?.analytics?.takeUnless { it.isAnalyticsShutdown }
+        instances[writeKey]?.lastOrNull()?.takeIf { it.started }?.analytics?.takeUnless { it.isShutdownRequested }
     }
 
     /**
-     * Lets [find] return [analytics]. The most derived type of [analytics] calls it at the end of its start.
+     * Lets [find] return [analytics], and lets [analytics] start after a wait. The most derived type of [analytics] must call it at the end of its constructor.
      */
     fun markStarted(analytics: Analytics) {
-        synchronized(instances) {
-            instances[analytics.configuration.writeKey]?.takeIf { it.analytics === analytics }?.started = true
+        val next = synchronized(instances) {
+            val holders = instances[analytics.configuration.writeKey] ?: return
+            holders.firstOrNull { it.analytics === analytics }?.started = true
+            takeNextToStart(holders)
         }
+        next?.onWriteKeyReleased()
     }
 
     /**
-     * Records [analytics] for its write key. Returns `false` when another running instance already holds it.
+     * Records [analytics] for its write key, and returns when [analytics] may use the store.
      */
-    internal fun claim(analytics: Analytics): Boolean = synchronized(instances) {
+    internal fun claim(analytics: Analytics): Claim {
         val writeKey = analytics.configuration.writeKey
-        val holder = instances[writeKey]?.analytics
-        val claimed = holder == null || holder.isAnalyticsShutdown
-        if (claimed) instances[writeKey] = Holder(analytics)
-        claimed
+        var next: Analytics? = null
+        val claim = synchronized(instances) {
+            val holders = instances.getOrPut(writeKey) { mutableListOf() }
+            next = takeNextToStart(holders)
+            val last = holders.lastOrNull()?.analytics
+            when {
+                last != null && !last.isShutdownRequested -> Claim.REFUSED
+                holders.isEmpty() -> Claim.NOW.also { holders += Holder(analytics, usesStore = true) }
+                else -> Claim.AFTER_RELEASE.also { holders += Holder(analytics, usesStore = false) }
+            }
+        }
+        next?.onWriteKeyReleased()
+        return claim
     }
 
     /**
-     * Frees the write key of [analytics], when [analytics] holds it.
+     * Frees the write key of [analytics] after [analytics] closes its store, and lets the next waiting instance start.
      */
     internal fun release(analytics: Analytics) {
-        synchronized(instances) {
+        val next = synchronized(instances) {
             val writeKey = analytics.configuration.writeKey
-            if (instances[writeKey]?.analytics === analytics) instances.remove(writeKey)
+            val holders = instances[writeKey] ?: return
+            holders.removeAll { it.analytics === analytics }
+            takeNextToStart(holders).also { if (holders.isEmpty()) instances.remove(writeKey) }
         }
+        next?.onWriteKeyReleased()
     }
 
-    private class Holder(analytics: Analytics) {
+    // Returns the first instance when it waited for the store and its constructor completed; the caller starts it outside the lock.
+    private fun takeNextToStart(holders: MutableList<Holder>): Analytics? {
+        holders.removeAll { it.analytics == null }
+        val first = holders.firstOrNull()?.takeIf { !it.usesStore && it.started } ?: return null
+        first.usesStore = true
+        return first.analytics
+    }
+
+    /**
+     * When a new instance may use the store of its write key.
+     */
+    internal enum class Claim {
+        /** No other instance uses the store. */
+        NOW,
+
+        /** An instance that shut down still closes the store. */
+        AFTER_RELEASE,
+
+        /** A running instance holds the write key. */
+        REFUSED,
+    }
+
+    private class Holder(analytics: Analytics, var usesStore: Boolean) {
         private val reference = WeakReference(analytics)
         val analytics: Analytics? get() = reference.get()
         var started = false

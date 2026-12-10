@@ -88,9 +88,12 @@ interface AnalyticsConfiguration {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 private class AnalyticsConfigurationImpl(
-    override val storage: Storage,
+    storageProvider: () -> Storage,
     override val logger: Logger,
 ) : AnalyticsConfiguration {
+
+    // Lazy, so an instance that waits for its write key creates its store only after the previous instance closes it.
+    override val storage: Storage by lazy(storageProvider)
 
     private val handler = CoroutineExceptionHandler { _, exception ->
         logger.error("AnalyticsConfiguration: Unhandled exception in analytics coroutine scope", exception)
@@ -124,6 +127,5 @@ fun provideAnalyticsConfiguration(
     storageProvider: (writeKey: String, logger: Logger) -> Storage,
 ): AnalyticsConfiguration {
     val analyticsLogger = provideAnalyticsLogger(logger = configuration.logger, logLevel = configuration.logLevel)
-    val storage = storageProvider(configuration.writeKey, analyticsLogger)
-    return AnalyticsConfigurationImpl(storage, analyticsLogger)
+    return AnalyticsConfigurationImpl({ storageProvider(configuration.writeKey, analyticsLogger) }, analyticsLogger)
 }

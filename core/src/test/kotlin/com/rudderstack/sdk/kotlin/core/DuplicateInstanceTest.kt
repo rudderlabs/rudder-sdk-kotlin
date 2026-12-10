@@ -6,6 +6,7 @@ import com.rudderstack.sdk.kotlin.core.internals.models.SourceConfig
 import com.rudderstack.sdk.kotlin.core.internals.storage.LibraryVersion
 import com.rudderstack.sdk.kotlin.core.internals.storage.Storage
 import com.rudderstack.sdk.kotlin.core.internals.storage.StorageKeys
+import com.rudderstack.sdk.kotlin.core.internals.utils.DateTimeUtils
 import com.rudderstack.sdk.kotlin.core.internals.utils.RunningWriteKeys
 import io.mockk.coVerify
 import io.mockk.every
@@ -14,6 +15,10 @@ import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.verify
+import io.mockk.verifyOrder
+import com.rudderstack.sdk.kotlin.core.internals.plugins.Plugin
+import kotlinx.coroutines.CoroutineScope
+import kotlin.concurrent.thread
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -24,12 +29,15 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 
 private const val DUPLICATE_ERROR = "An instance for this write key already runs in this process"
+private const val CALL_TIME = "2026-12-10T10:00:00.000Z"
+private const val REPLAY_TIME = "2026-12-10T10:00:30.000Z"
 
 class DuplicateInstanceTest {
 
@@ -129,6 +137,88 @@ class DuplicateInstanceTest {
         instances.forEach { assertEquals(0, it.duplicateErrors()) }
     }
 
+    @Nested
+    inner class GivenAnInstanceThatShutDownAndStillClosesItsStore {
+
+        @Test
+        fun `when a new instance is created for its write key at once, then the new instance uses the store only after the close`() {
+            val writeKey = uniqueWriteKey()
+            val old = Analytics(configuration(writeKey))
+            old.identify("old-user")
+            old.shutdown()
+            mockkObject(DateTimeUtils)
+            every { DateTimeUtils.now() } returns CALL_TIME
+
+            val next = Analytics(configuration(writeKey))
+            next.track("next-event")
+
+            assertSame(next, RunningWriteKeys.find(writeKey))
+            assertNull(next.userId)
+            verify(exactly = 0) { instances[1].configuration.storage }
+            every { DateTimeUtils.now() } returns REPLAY_TIME
+            testDispatcher.scheduler.runCurrent()
+            verifyOrder {
+                instances[0].storage.close()
+                instances[1].storage.readString(StorageKeys.ANONYMOUS_ID, any())
+            }
+            coVerify(exactly = 1) {
+                instances[1].storage.write(
+                    StorageKeys.EVENT,
+                    match<String> { it.contains("next-event") && it.contains("\"originalTimestamp\":\"$CALL_TIME\"") }
+                )
+            }
+        }
+
+        @Test
+        fun `when a plugin added while the new instance waits reads the anonymous ID on another thread at the start, then it gets the stored ID`() {
+            val writeKey = uniqueWriteKey()
+            Analytics(configuration(writeKey)).shutdown()
+            val next = Analytics(configuration(writeKey))
+            val reader = object : Plugin {
+                override val pluginType = Plugin.PluginType.Utility
+                override lateinit var analytics: Analytics
+                var anonymousIdSeen: String? = null
+
+                override fun setup(analytics: Analytics) {
+                    super.setup(analytics)
+                    thread { anonymousIdSeen = analytics.anonymousId }.join()
+                }
+            }
+
+            next.add(reader)
+            testDispatcher.scheduler.runCurrent()
+
+            assertEquals(ANONYMOUS_ID, reader.anonymousIdSeen)
+        }
+
+        @Test
+        fun `when the waiting instance shuts down before it starts, then the instance after it waits for it, and a running one refuses others`() {
+            val writeKey = uniqueWriteKey()
+            Analytics(configuration(writeKey)).shutdown()
+            val waiting = Analytics(configuration(writeKey))
+            val refused = Analytics(configuration(writeKey))
+            waiting.track("waiting-event")
+            waiting.shutdown()
+
+            val last = Analytics(configuration(writeKey))
+            assertSame(last, RunningWriteKeys.find(writeKey))
+            testDispatcher.scheduler.runCurrent()
+
+            assertTrue(refused.isAnalyticsShutdown)
+            assertEquals(1, instances[2].duplicateErrors())
+            assertTrue(waiting.isAnalyticsShutdown)
+            assertFalse(last.isAnalyticsShutdown)
+            coVerify(exactly = 1) { instances[1].storage.write(StorageKeys.EVENT, match<String> { it.contains("waiting-event") }) }
+            verifyOrder {
+                instances[0].storage.close()
+                instances[1].storage.readString(StorageKeys.ANONYMOUS_ID, any())
+                instances[1].storage.close()
+                instances[3].storage.readString(StorageKeys.ANONYMOUS_ID, any())
+            }
+            assertSame(last, RunningWriteKeys.find(writeKey))
+        }
+    }
+
     private fun processEvents(analytics: Analytics) {
         testDispatcher.scheduler.runCurrent()
         analytics.sourceConfigState.dispatch(
@@ -144,6 +234,7 @@ class DuplicateInstanceTest {
         val storage: Storage = mockk(relaxed = true)
         val logger: Logger = mockk(relaxed = true)
         val configuration: AnalyticsConfiguration = mockk(relaxed = true)
+        private val job = SupervisorJob()
 
         init {
             every { storage.readString(StorageKeys.ANONYMOUS_ID, defaultVal = any()) } returns ANONYMOUS_ID
@@ -157,12 +248,12 @@ class DuplicateInstanceTest {
             configuration.apply {
                 every { logger } returns this@MockedInstance.logger
                 every { storage } returns this@MockedInstance.storage
-                every { analyticsScope } returns testScope
+                every { analyticsScope } returns CoroutineScope(job + testDispatcher)
                 every { analyticsDispatcher } returns testDispatcher
                 every { fileStorageDispatcher } returns testDispatcher
                 every { keyValueStorageDispatcher } returns testDispatcher
                 every { networkDispatcher } returns testDispatcher
-                every { analyticsJob } returns SupervisorJob()
+                every { analyticsJob } returns job
             }
         }
 

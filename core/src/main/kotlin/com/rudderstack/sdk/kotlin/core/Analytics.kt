@@ -34,6 +34,7 @@ import com.rudderstack.sdk.kotlin.core.internals.statemanagement.State
 import com.rudderstack.sdk.kotlin.core.internals.storage.StorageKeys
 import com.rudderstack.sdk.kotlin.core.internals.storage.inmemory.provideInMemoryStorage
 import com.rudderstack.sdk.kotlin.core.internals.storage.provideBasicStorage
+import com.rudderstack.sdk.kotlin.core.internals.utils.DateTimeUtils
 import com.rudderstack.sdk.kotlin.core.internals.utils.InternalRudderApi
 import com.rudderstack.sdk.kotlin.core.internals.utils.RunningWriteKeys
 import com.rudderstack.sdk.kotlin.core.internals.utils.UseWithCaution
@@ -66,18 +67,17 @@ import java.util.concurrent.ConcurrentHashMap
  * @constructor Primary constructor for creating an `Analytics` instance with a custom coroutine configuration.
  * @param configuration The configuration object that defines settings such as write key, data plane URL, logger, etc.
  * @param analyticsConfiguration The analytics configuration object that defines coroutine settings and some other variables.
- * @param userIdentityState The state flow for user identity management. Defaults to a new [State] with the initial state.
+ *
+ * When an earlier instance for the same write key still closes its store, this instance queues every call and starts after the close.
  */
 @Suppress("TooManyFunctions")
 open class Analytics protected constructor(
     val configuration: Configuration,
     analyticsConfiguration: AnalyticsConfiguration,
-    internal val userIdentityState: State<UserIdentity> = State(
-        initialState = UserIdentity.initialState(
-            analyticsConfiguration.storage
-        )
-    ),
 ) : AnalyticsConfiguration by analyticsConfiguration, Platform {
+
+    // Lazy, so an instance that waits for its write key reads the store only after the previous instance closes it.
+    internal val userIdentityState: State<UserIdentity> by lazy { State(initialState = UserIdentity.initialState(storage)) }
 
     private val pluginChain: PluginChain = PluginChain().also { it.analytics = this }
 
@@ -115,25 +115,116 @@ open class Analytics protected constructor(
     internal var isAnalyticsShutdown = false
         private set
 
+    // True from the shutdown() call on, also while that call waits in the queue for the start.
+    @Volatile
+    internal var isShutdownRequested = false
+        private set
+
+    private val waitingCallsLock = Any()
+
+    // The calls made while the instance waits for its write key; null once the instance starts.
+    @Volatile
+    private var waitingCalls: ArrayDeque<WaitingCall>? = null
+
+    @Volatile
+    private var startingThread: Thread? = null
+
+    // True once the start loaded the user identity from the store; the getters return null before.
+    @Volatile
+    private var isIdentityLoaded = false
+
+    // The time of the replayed call, so its event keeps the time at which the app made the call.
+    private var replayedCallTime: String? = null
+
     init {
         logger.info("Analytics(core): Initialized with configuration: $configuration")
-        if (!RunningWriteKeys.claim(this)) {
-            isAnalyticsShutdown = true
-            logger.error(
-                "Analytics(core): An instance for this write key already runs in this process. This instance does " +
-                    "not start and ignores every call. Reuse the running instance, or call shutdown() on it first."
-            )
-        } else {
+        when (RunningWriteKeys.claim(this)) {
+            RunningWriteKeys.Claim.REFUSED -> {
+                isAnalyticsShutdown = true
+                logger.error(
+                    "Analytics(core): An instance for this write key already runs in this process. This instance does " +
+                        "not start and ignores every call. Reuse the running instance, or call shutdown() on it first."
+                )
+            }
             // A failed start shuts the instance down, so it does not keep the write key.
-            runCatching {
-                runForBaseTypeOnly()
-                processEvents(storeAnonymousId())
-                setup()
-                // A platform type marks itself after its own start, so a wrapper SDK never finds a half-started instance.
-                if (this::class == Analytics::class) RunningWriteKeys.markStarted(this)
-            }.onFailure { shutdown() }.getOrThrow()
+            RunningWriteKeys.Claim.NOW -> runCatching { startCore() }.onFailure { shutdown() }.getOrThrow()
+            RunningWriteKeys.Claim.AFTER_RELEASE -> {
+                waitingCalls = ArrayDeque()
+                logger.info(
+                    "Analytics(core): An instance for this write key that shut down still closes its store. " +
+                        "This instance queues every call and starts after the close."
+                )
+            }
+        }
+        // A platform type marks itself at the end of its own constructor, so a wrapper SDK never finds a half-built instance.
+        if (!isAnalyticsShutdown && this::class == Analytics::class) RunningWriteKeys.markStarted(this)
+    }
+
+    private fun startCore() {
+        runForBaseTypeOnly()
+        processEvents(storeAnonymousId())
+        isIdentityLoaded = true
+        setup()
+    }
+
+    /**
+     * Queues [call] while the instance waits for an earlier instance for its write key to close its store.
+     * Returns `true` when it queued [call]; the caller then returns at once.
+     */
+    @InternalRudderApi
+    protected fun queueUntilStarted(call: () -> Unit): Boolean {
+        if (!isWaitingForWriteKey) return false
+        return synchronized(waitingCallsLock) {
+            waitingCalls?.addLast(WaitingCall(call, DateTimeUtils.now())) != null
         }
     }
+
+    /**
+     * Returns `true` while the instance waits for an earlier instance for its write key to close its store.
+     */
+    @InternalRudderApi
+    protected val isWaitingForWriteKey: Boolean
+        get() = waitingCalls != null && startingThread !== Thread.currentThread()
+
+    /**
+     * Runs [start] when the instance may start after it waited for its write key. A platform type picks the thread.
+     */
+    @InternalRudderApi
+    protected open fun launchStartAfterWait(start: () -> Unit) {
+        analyticsScope.launch(analyticsDispatcher) { start() }
+    }
+
+    internal fun onWriteKeyReleased() {
+        logger.info("Analytics(core): The earlier instance for this write key closed its store. This instance starts.")
+        launchStartAfterWait(::startAfterWait)
+    }
+
+    private fun startAfterWait() {
+        startingThread = Thread.currentThread()
+        try {
+            runCatching { startCore() }.onFailure {
+                logger.error("Analytics(core): The start failed. This instance shuts down.", it)
+                shutdown()
+            }
+            while (true) {
+                val waitingCall = takeNextWaitingCall() ?: break
+                replayedCallTime = waitingCall.time
+                runCatching { waitingCall.run() }.onFailure { logger.error("Analytics(core): A queued call failed.", it) }
+                replayedCallTime = null
+            }
+        } finally {
+            startingThread = null
+        }
+    }
+
+    // Returns the next queued call, or ends the wait when the queue is empty.
+    private fun takeNextWaitingCall(): WaitingCall? = synchronized(waitingCallsLock) {
+        val next = waitingCalls?.removeFirstOrNull()
+        if (next == null) waitingCalls = null
+        next
+    }
+
+    private class WaitingCall(val run: () -> Unit, val time: String)
 
     private fun runForBaseTypeOnly() {
         if (this::class == Analytics::class) {
@@ -180,7 +271,9 @@ open class Analytics protected constructor(
     @JvmOverloads
     fun track(name: String, properties: Properties = emptyJsonObject, options: RudderOption = RudderOption()) {
         logger.debug("Analytics(core): track() called with event='$name', properties=$properties, options=$options")
-        if (!isAnalyticsActive() || !isSourceEnabledWithLogging()) return
+        if (!isAnalyticsActive()) return
+        if (queueUntilStarted { track(name, properties, options) }) return
+        if (!isSourceEnabledWithLogging()) return
 
         val event = TrackEvent(
             event = name,
@@ -216,7 +309,9 @@ open class Analytics protected constructor(
             "Analytics(core): screen() called with " +
                 "screenName='$screenName', category='$category', properties=$properties, options=$options"
         )
-        if (!isAnalyticsActive() || !isSourceEnabledWithLogging()) return
+        if (!isAnalyticsActive()) return
+        if (queueUntilStarted { screen(screenName, category, properties, options) }) return
+        if (!isSourceEnabledWithLogging()) return
 
         val updatedProperties = addNameAndCategoryToProperties(screenName, category, properties)
 
@@ -245,7 +340,9 @@ open class Analytics protected constructor(
     @JvmOverloads
     fun group(groupId: String, traits: Traits = emptyJsonObject, options: RudderOption = RudderOption()) {
         logger.debug("Analytics(core): group() called with groupId='$groupId', traits=$traits, options=$options")
-        if (!isAnalyticsActive() || !isSourceEnabledWithLogging()) return
+        if (!isAnalyticsActive()) return
+        if (queueUntilStarted { group(groupId, traits, options) }) return
+        if (!isSourceEnabledWithLogging()) return
 
         val event = GroupEvent(
             groupId = groupId,
@@ -273,6 +370,7 @@ open class Analytics protected constructor(
     fun identify(userId: String = String.empty(), traits: Traits = emptyJsonObject, options: RudderOption = RudderOption()) {
         logger.debug("Analytics(core): identify() called with userId='$userId', traits=$traits, options=$options")
         if (!isAnalyticsActive()) return
+        if (queueUntilStarted { identify(userId, traits, options) }) return
 
         if (!this.userId.isNullOrEmpty() && this.userId != userId) {
             reset()
@@ -320,6 +418,7 @@ open class Analytics protected constructor(
     fun alias(newId: String, previousId: String = String.empty(), options: RudderOption = RudderOption()) {
         logger.debug("Analytics(core): alias() called with newId='$newId', previousId='$previousId', options=$options")
         if (!isAnalyticsActive()) return
+        if (queueUntilStarted { alias(newId, previousId, options) }) return
 
         val updatedPreviousId = userIdentityState.value.resolvePreferredPreviousId(previousId)
         userIdentityState.dispatch(
@@ -346,6 +445,7 @@ open class Analytics protected constructor(
 
     // Runs on the caller's thread before the event is queued, so it records the state at creation.
     private fun captureCreationState(event: Event) {
+        replayedCallTime?.let { event.originalTimestamp = it }
         captureReservedContext(event)
         event.createdInForeground = foregroundStateProvider?.invoke()
     }
@@ -377,7 +477,9 @@ open class Analytics protected constructor(
      */
     open fun flush() {
         logger.debug("Analytics(core): flush() called")
-        if (!isAnalyticsActive() || !isSourceEnabledWithLogging()) return
+        if (!isAnalyticsActive()) return
+        if (queueUntilStarted { flush() }) return
+        if (!isSourceEnabledWithLogging()) return
 
         this.pluginChain.applyClosure {
             if (it is RudderStackDataplanePlugin) {
@@ -394,21 +496,27 @@ open class Analytics protected constructor(
      */
     fun shutdown() {
         if (!isAnalyticsActive()) return
+        isShutdownRequested = true
+        if (queueUntilStarted { shutdown() }) return
 
         isAnalyticsShutdown = true
-        RunningWriteKeys.release(this)
         logger.info("Analytics(core): Initiating shutdown")
 
         processEventChannel.close()
         processEventJob?.invokeOnCompletion {
             shutdownHook()
-        }
+        } ?: shutdownHook()
     }
 
     private fun shutdownHook() {
         analyticsJob.invokeOnCompletion {
-            closeAndCleanupStorage()
-            logger.info("Analytics(core): Shutdown completed")
+            // The write key stays held until the store closes, so a new instance for it never shares the store.
+            try {
+                closeAndCleanupStorage()
+                logger.info("Analytics(core): Shutdown completed")
+            } finally {
+                RunningWriteKeys.release(this@Analytics)
+            }
         }
         analyticsScope.launch {
             this@Analytics.pluginChain.removeAll()
@@ -449,6 +557,7 @@ open class Analytics protected constructor(
     open fun add(plugin: Plugin) {
         logger.debug("Analytics(core): add() called with plugin=${plugin::class.simpleName}")
         if (!isAnalyticsActive()) return
+        if (queueUntilStarted { add(plugin) }) return
 
         this.pluginChain.add(plugin)
     }
@@ -461,6 +570,7 @@ open class Analytics protected constructor(
     open fun remove(plugin: Plugin) {
         logger.debug("Analytics(core): remove() called with plugin=${plugin::class.simpleName}")
         if (!isAnalyticsActive()) return
+        if (queueUntilStarted { remove(plugin) }) return
 
         this.pluginChain.remove(plugin)
     }
@@ -484,6 +594,7 @@ open class Analytics protected constructor(
     open fun reset(options: ResetOptions = ResetOptions()) {
         logger.debug("Analytics(core): reset() called")
         if (!isAnalyticsActive()) return
+        if (queueUntilStarted { reset(options) }) return
 
         userIdentityState.dispatch(ResetUserIdentityAction(options.entries))
         analyticsScope.launch(keyValueStorageDispatcher) {
@@ -520,7 +631,7 @@ open class Analytics protected constructor(
      * This ID is typically generated automatically to track users who have not yet been identified
      * (e.g., before they log in or sign up).
      *
-     * **Note**: This will return null if the [Analytics] instance is shut down.
+     * **Note**: This returns null when the [Analytics] instance is shut down, or while it waits for its write key.
      *
      * Get the anonymousId:
      * ```kotlin
@@ -529,7 +640,7 @@ open class Analytics protected constructor(
      */
     val anonymousId: String?
         get() {
-            if (!isAnalyticsActive()) return null
+            if (!isAnalyticsActive() || !isIdentityLoaded) return null
             return userIdentityState.value.anonymousId
         }
 
@@ -539,7 +650,7 @@ open class Analytics protected constructor(
      * The `analyticsInstance.userId` is used to get the `userId` value.
      * This ID is assigned when an identify event is made.
      *
-     * This can return null if the analytics is shut down.
+     * This returns null when the analytics is shut down, or while it waits for its write key.
      *
      * Get the userId:
      * ```kotlin
@@ -548,7 +659,7 @@ open class Analytics protected constructor(
      */
     val userId: String?
         get() {
-            if (!isAnalyticsActive()) return null
+            if (!isAnalyticsActive() || !isIdentityLoaded) return null
             return userIdentityState.value.userId
         }
 
@@ -558,7 +669,7 @@ open class Analytics protected constructor(
      * The `analyticsInstance.traits` is used to get the `traits` value.
      * These traits are assigned when an identify event is made.
      *
-     * This can return null if the analytics is shut down.
+     * This returns null when the analytics is shut down, or while it waits for its write key.
      *
      * Get the traits:
      * ```kotlin
@@ -567,7 +678,7 @@ open class Analytics protected constructor(
      */
     val traits: Traits?
         get() {
-            if (!isAnalyticsActive()) return null
+            if (!isAnalyticsActive() || !isIdentityLoaded) return null
             return userIdentityState.value.traits
         }
 

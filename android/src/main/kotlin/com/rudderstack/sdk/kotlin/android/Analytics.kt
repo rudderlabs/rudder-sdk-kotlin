@@ -32,6 +32,7 @@ import com.rudderstack.sdk.kotlin.android.plugins.screenrecording.NavContext
 import com.rudderstack.sdk.kotlin.android.plugins.screenrecording.NavControllerTrackingPlugin
 import com.rudderstack.sdk.kotlin.android.plugins.sessiontracking.SessionTrackingPlugin
 import com.rudderstack.sdk.kotlin.android.storage.provideAndroidStorage
+import com.rudderstack.sdk.kotlin.android.utils.queueOnMainThread
 import com.rudderstack.sdk.kotlin.core.Analytics
 import com.rudderstack.sdk.kotlin.core.internals.logger.LoggerAnalytics
 import com.rudderstack.sdk.kotlin.core.internals.models.SDKManagedContextKey
@@ -108,10 +109,21 @@ class Analytics(
                         "deniedConsentIds in Configuration."
                 )
             }
-            // A failed start shuts the instance down, so it does not keep the write key.
-            runCatching { setup() }.onFailure { shutdown() }.getOrThrow()
+            // An instance that waits for its write key runs its start as the first queued call.
+            if (!queueUntilStarted(::start)) start()
             RunningWriteKeys.markStarted(this)
         }
+    }
+
+    private fun start() {
+        if (!isAnalyticsActive()) return
+        // A failed start shuts the instance down, so it does not keep the write key.
+        runCatching { setup() }.onFailure { shutdown() }.getOrThrow()
+    }
+
+    // A new main-thread task, so the observers that the start registers on the main thread attach before the queued calls run.
+    override fun launchStartAfterWait(start: () -> Unit) {
+        queueOnMainThread(start)
     }
 
     /**
@@ -121,6 +133,7 @@ class Analytics(
     fun startSession(sessionId: Long? = null) {
         logger.debug("Analytics(android): startSession() called with sessionId=${sessionId ?: "auto"}")
         if (!isAnalyticsActive()) return
+        if (queueUntilStarted { startSession(sessionId) }) return
 
         if (sessionId != null && sessionId.toString().length < MIN_SESSION_ID_LENGTH) {
             logger.error("Analytics(android): Session Id should be at least $MIN_SESSION_ID_LENGTH digits")
@@ -136,6 +149,7 @@ class Analytics(
     fun endSession() {
         logger.debug("Analytics(android): endSession() called")
         if (!isAnalyticsActive()) return
+        if (queueUntilStarted { endSession() }) return
 
         sessionTrackingPlugin.sessionManager.endSession()
     }
@@ -157,6 +171,7 @@ class Analytics(
     fun setConsent(options: ConsentManagementOptions) {
         logger.debug("Analytics(android): setConsent() called")
         if (!isAnalyticsActive()) return
+        if (queueUntilStarted { setConsent(options) }) return
 
         if (!consentManagementState.value.active) {
             logger.warn(
@@ -200,6 +215,7 @@ class Analytics(
     override fun reset(options: ResetOptions) {
         logger.debug("Analytics(android): reset() called")
         if (!isAnalyticsActive()) return
+        if (queueUntilStarted { reset(options) }) return
 
         if (options !is AndroidResetOption) {
             logger.debug("Analytics(android): The options should be of type Android ResetOptions")
@@ -226,6 +242,7 @@ class Analytics(
     override fun flush() {
         logger.debug("Analytics(android): flush() called")
         if (!isAnalyticsActive()) return
+        if (queueUntilStarted { flush() }) return
 
         super.flush()
 
@@ -286,6 +303,7 @@ class Analytics(
     fun setNavigationDestinationsTracking(navController: NavController, activity: Activity) {
         logger.debug("Analytics(android): setNavigationDestinationsTracking() called")
         if (!isAnalyticsActive()) return
+        if (queueUntilStarted { setNavigationDestinationsTracking(navController, activity) }) return
 
         if (navControllerTrackingPlugin == null) {
             navControllerTrackingPlugin = NavControllerTrackingPlugin().also {
@@ -311,6 +329,7 @@ class Analytics(
     override fun add(plugin: Plugin) {
         logger.debug("Analytics(android): add() called with plugin=${plugin::class.simpleName}")
         if (!isAnalyticsActive()) return
+        if (queueUntilStarted { add(plugin) }) return
 
         if (plugin is IntegrationPlugin) {
             integrationsManagementPlugin.addIntegration(plugin)
@@ -329,6 +348,7 @@ class Analytics(
     override fun remove(plugin: Plugin) {
         logger.debug("Analytics(android): remove() called with plugin=${plugin::class.simpleName}")
         if (!isAnalyticsActive()) return
+        if (queueUntilStarted { remove(plugin) }) return
 
         if (plugin is IntegrationPlugin) {
             integrationsManagementPlugin.removeIntegration(plugin)
@@ -377,7 +397,7 @@ class Analytics(
      */
     val sessionId: Long?
         get() {
-            if (!isAnalyticsActive()) return null
+            if (!isAnalyticsActive() || isWaitingForWriteKey) return null
             return sessionTrackingPlugin.sessionManager.visibleSessionId
         }
 }

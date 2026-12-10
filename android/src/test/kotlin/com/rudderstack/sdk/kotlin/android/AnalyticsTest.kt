@@ -37,8 +37,10 @@ import io.mockk.mockkConstructor
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
@@ -160,12 +162,39 @@ class AnalyticsTest {
     @Test
     fun `given an instance whose setup fails, when a new instance is created for its write key, then the new instance starts`() {
         val writeKey = uniqueWriteKey()
+        val failedInstanceJob = Job()
+        every { mockAnalyticsConfiguration.analyticsJob } returns failedInstanceJob
         every { anyConstructed<ProcessLifecycleManagementPlugin>().setup(any()) } throws IllegalStateException("setup failed")
         assertThrows<IllegalStateException> { Analytics(Configuration(application = mockApplication, writeKey = writeKey, dataPlaneUrl = "<data_plane_url>")) }
         every { anyConstructed<ProcessLifecycleManagementPlugin>().setup(any()) } just Runs
+        testDispatcher.scheduler.advanceUntilIdle()
+        failedInstanceJob.complete()
 
         val next = Analytics(Configuration(application = mockApplication, writeKey = writeKey, dataPlaneUrl = "<data_plane_url>"))
 
+        assertNotNull(next.anonymousId)
+    }
+
+    @Test
+    fun `given an instance that shut down and still closes its store, when a new instance is created for its write key, then the new instance runs its Android setup only after the close`() {
+        val writeKey = uniqueWriteKey()
+        val oldInstanceJob = Job()
+        every { mockAnalyticsConfiguration.analyticsJob } returns oldInstanceJob
+        every { mockAnalyticsConfiguration.analyticsScope } answers { TestScope(testDispatcher) }
+        Analytics(Configuration(application = mockApplication, writeKey = writeKey, dataPlaneUrl = "<data_plane_url>")).shutdown()
+
+        val next = Analytics(Configuration(application = mockApplication, writeKey = writeKey, dataPlaneUrl = "<data_plane_url>"))
+        testDispatcher.scheduler.runCurrent()
+
+        assertSame(next, RunningWriteKeys.find(writeKey))
+        assertNull(next.anonymousId)
+        verify(exactly = 0) { anyConstructed<ProcessLifecycleManagementPlugin>().setup(next) }
+        oldInstanceJob.complete()
+        testDispatcher.scheduler.runCurrent()
+        verifyOrder {
+            mockStorage.close()
+            anyConstructed<ProcessLifecycleManagementPlugin>().setup(next)
+        }
         assertNotNull(next.anonymousId)
     }
 
