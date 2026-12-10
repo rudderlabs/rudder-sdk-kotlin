@@ -71,8 +71,37 @@ jobs:
           version=$(grep '^SDK_VERSION=' gradle.properties | cut -d'=' -f2)
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
-  create-tags:
+  unit-tests:
+    name: Unit Tests
     needs: detect-modules
+    if: needs.detect-modules.outputs.has_modules == 'true'
+    runs-on: arc-amd64
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@fa2e9d605c4eeb9fcad4c99c224cee0c6c7f3594 # v2.16.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup and List Modules
+        id: setup
+        uses: ./.github/actions/setup-and-list-modules
+
+      - name: Run Tests
+        uses: ./.github/actions/test-check
+        with:
+          android_modules: ${{ steps.setup.outputs.android_modules }}
+          jvm_modules: ${{ steps.setup.outputs.jvm_modules }}
+
+  create-tags:
+    needs: [detect-modules, unit-tests]
     if: needs.detect-modules.outputs.has_modules == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -152,7 +181,7 @@ jobs:
           echo "$AFFECTED" | ./scripts/releases/create-github-releases.sh -
 
   publish-release:
-    needs: detect-modules
+    needs: [detect-modules, unit-tests]
     if: needs.detect-modules.outputs.has_modules == 'true'
     runs-on: ubuntu-latest
     strategy:
@@ -188,7 +217,7 @@ jobs:
           ./scripts/releases/publish-module.sh "$MODULE" release
 
   back-merge:
-    needs: detect-modules
+    needs: [detect-modules, unit-tests]
     if: needs.detect-modules.outputs.has_modules == 'true'
     runs-on: ubuntu-latest
     outputs:

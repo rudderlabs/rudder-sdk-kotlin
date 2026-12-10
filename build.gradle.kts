@@ -158,6 +158,15 @@ kover {
             add("release", optional = true)
         }
     }
+    reports {
+        variant("sdk") {
+            verify {
+                rule("Minimum SDK line coverage") {
+                    minBound(90)
+                }
+            }
+        }
+    }
 }
 
 tasks.register("listModules") {

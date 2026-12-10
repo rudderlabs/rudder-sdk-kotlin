@@ -100,6 +100,12 @@ class FacebookPomVerificationTest {
               <version>[x.y.z, x.y.z)</version>
               <scope>runtime</scope>
             </dependency>
+            <dependency>
+              <groupId>com.google.code.gson</groupId>
+              <artifactId>gson</artifactId>
+              <version>x.y.z</version>
+              <scope>runtime</scope>
+            </dependency>
           </dependencies>
         </project>
     """.trimIndent()

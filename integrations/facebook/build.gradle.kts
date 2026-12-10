@@ -106,6 +106,8 @@ dependencies {
     implementation(libs.android.core.ktx)
 
     implementation (libs.facebook.android)
+    // The Facebook SDK brings in a vulnerable gson 2.8.8.
+    implementation(libs.gson)
 
     testImplementation(platform(libs.junit.bom))
 

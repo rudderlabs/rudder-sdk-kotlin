@@ -100,6 +100,12 @@ class FirebasePomVerificationTest {
               <version>[x.y.z, x.y.z)</version>
               <scope>runtime</scope>
             </dependency>
+            <dependency>
+              <groupId>com.google.guava</groupId>
+              <artifactId>guava</artifactId>
+              <version>x.y.z</version>
+              <scope>runtime</scope>
+            </dependency>
           </dependencies>
         </project>
     """.trimIndent()
