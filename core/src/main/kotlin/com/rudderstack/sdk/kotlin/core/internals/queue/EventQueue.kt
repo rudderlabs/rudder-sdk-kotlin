@@ -8,6 +8,7 @@ import com.rudderstack.sdk.kotlin.core.internals.utils.empty
 import com.rudderstack.sdk.kotlin.core.internals.utils.encodeToString
 import com.rudderstack.sdk.kotlin.core.internals.utils.isSourceEnabled
 import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.UNLIMITED
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -31,6 +32,7 @@ internal class EventQueue(
 
     private var running: Boolean
     private var writeChannel: Channel<QueueMessage>
+    private var writeJob: Job? = null
     private val storage
         get() = analytics.storage
     private val flushSignal = QueueMessage(QueueMessage.QueueMessageType.FLUSH_SIGNAL)
@@ -59,7 +61,7 @@ internal class EventQueue(
         eventUpload.start()
 
         observeConfigAndUpdateSchedule()
-        write()
+        writeJob = write()
     }
 
     private fun observeConfigAndUpdateSchedule() {
@@ -94,6 +96,12 @@ internal class EventQueue(
         writeChannel.close()
 
         flushPoliciesFacade.cancelSchedule()
+    }
+
+    // Suspends until the write loop stores the events that it received before stop(); returns at once while the queue runs.
+    internal suspend fun awaitStoredEvents() {
+        if (running) return
+        writeJob?.join()
     }
 
     internal fun stringifyBaseEvent(payload: Event): String {

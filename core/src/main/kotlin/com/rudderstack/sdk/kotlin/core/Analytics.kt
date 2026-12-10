@@ -519,7 +519,11 @@ open class Analytics protected constructor(
             }
         }
         analyticsScope.launch {
+            val dataplanePlugins = mutableListOf<RudderStackDataplanePlugin>()
+            pluginChain.applyClosure { if (it is RudderStackDataplanePlugin) dataplanePlugins += it }
             this@Analytics.pluginChain.removeAll()
+            // The scope cancel below stops the write loop, so the loop first stores the events that it already holds.
+            dataplanePlugins.forEach { it.awaitStoredEvents() }
         }.invokeOnCompletion {
             analyticsScope.cancel()
         }

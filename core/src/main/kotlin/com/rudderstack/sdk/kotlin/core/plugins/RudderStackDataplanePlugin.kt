@@ -53,6 +53,13 @@ internal class RudderStackDataplanePlugin : EventPlugin {
         eventQueue?.stop()
     }
 
+    /**
+     * Suspends until the event queue stores the events that it received before [teardown].
+     */
+    internal suspend fun awaitStoredEvents() {
+        eventQueue?.awaitStoredEvents()
+    }
+
     private fun enqueue(event: Event) {
         analytics.logger.verbose("RudderStackDataplanePlugin: Enqueuing ${event.type} event (messageId=${event.messageId})")
         this.eventQueue?.put(event)

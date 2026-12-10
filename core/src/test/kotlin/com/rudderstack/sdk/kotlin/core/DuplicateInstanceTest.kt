@@ -8,7 +8,9 @@ import com.rudderstack.sdk.kotlin.core.internals.storage.Storage
 import com.rudderstack.sdk.kotlin.core.internals.storage.StorageKeys
 import com.rudderstack.sdk.kotlin.core.internals.utils.DateTimeUtils
 import com.rudderstack.sdk.kotlin.core.internals.utils.RunningWriteKeys
+import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -20,6 +22,7 @@ import com.rudderstack.sdk.kotlin.core.internals.plugins.Plugin
 import kotlinx.coroutines.CoroutineScope
 import kotlin.concurrent.thread
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import org.junit.jupiter.api.AfterEach
@@ -38,6 +41,7 @@ import org.junit.jupiter.params.provider.EnumSource
 private const val DUPLICATE_ERROR = "An instance for this write key already runs in this process"
 private const val CALL_TIME = "2026-12-10T10:00:00.000Z"
 private const val REPLAY_TIME = "2026-12-10T10:00:30.000Z"
+private const val SLOW_ROLLOVER_MS = 100L
 
 class DuplicateInstanceTest {
 
@@ -166,6 +170,22 @@ class DuplicateInstanceTest {
                     StorageKeys.EVENT,
                     match<String> { it.contains("next-event") && it.contains("\"originalTimestamp\":\"$CALL_TIME\"") }
                 )
+            }
+        }
+
+        @Test
+        fun `when its write queue still holds events at the shutdown, then it stores them before it closes the store`() {
+            val analytics = Analytics(configuration(uniqueWriteKey()))
+            coEvery { instances[0].storage.rollover() } coAnswers { delay(SLOW_ROLLOVER_MS) }
+
+            listOf("first-event", "last-event").forEach { analytics.track(it) }
+            analytics.shutdown()
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            coVerifyOrder {
+                instances[0].storage.write(StorageKeys.EVENT, match<String> { it.contains("first-event") })
+                instances[0].storage.write(StorageKeys.EVENT, match<String> { it.contains("last-event") })
+                instances[0].storage.close()
             }
         }
 
