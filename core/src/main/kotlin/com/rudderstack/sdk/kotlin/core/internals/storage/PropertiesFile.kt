@@ -17,6 +17,7 @@ internal class PropertiesFile(
     private val logger: Logger,
 ) : KeyValueStorage {
 
+    @Volatile
     private var properties: Properties = Properties()
     private val propsFile = File(directory, writeKey.toPropertiesFileName(PROPERTIES_PREFIX, PROPERTIES_SUFFIX))
 
@@ -25,10 +26,12 @@ internal class PropertiesFile(
      */
     @Suppress("TooGenericExceptionCaught")
     internal fun load() {
+        // A reload fills a new object, so a read on another thread never sees half-loaded values.
+        val loaded = Properties()
         if (propsFile.exists()) {
             try {
                 FileInputStream(propsFile).use {
-                    properties.load(it)
+                    loaded.load(it)
                 }
             } catch (e: Throwable) {
                 propsFile.delete()
@@ -38,6 +41,7 @@ internal class PropertiesFile(
             propsFile.parentFile.mkdirs()
             propsFile.createNewFile()
         }
+        properties = loaded
     }
 
     /**

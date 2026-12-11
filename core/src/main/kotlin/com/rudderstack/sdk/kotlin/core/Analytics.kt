@@ -31,6 +31,8 @@ import com.rudderstack.sdk.kotlin.core.internals.platform.PlatformType
 import com.rudderstack.sdk.kotlin.core.internals.plugins.Plugin
 import com.rudderstack.sdk.kotlin.core.internals.plugins.PluginChain
 import com.rudderstack.sdk.kotlin.core.internals.statemanagement.State
+import com.rudderstack.sdk.kotlin.core.internals.storage.GatedStorage
+import com.rudderstack.sdk.kotlin.core.internals.storage.Storage
 import com.rudderstack.sdk.kotlin.core.internals.storage.StorageKeys
 import com.rudderstack.sdk.kotlin.core.internals.storage.inmemory.provideInMemoryStorage
 import com.rudderstack.sdk.kotlin.core.internals.storage.provideBasicStorage
@@ -41,11 +43,13 @@ import com.rudderstack.sdk.kotlin.core.internals.utils.addNameAndCategoryToPrope
 import com.rudderstack.sdk.kotlin.core.internals.utils.empty
 import com.rudderstack.sdk.kotlin.core.internals.utils.isAnalyticsActive
 import com.rudderstack.sdk.kotlin.core.internals.utils.isSourceEnabledWithLogging
+import com.rudderstack.sdk.kotlin.core.internals.utils.launchStoreWrite
 import com.rudderstack.sdk.kotlin.core.internals.utils.resolvePreferredPreviousId
 import com.rudderstack.sdk.kotlin.core.plugins.ContextSnapshotPlugin
 import com.rudderstack.sdk.kotlin.core.plugins.LibraryInfoPlugin
 import com.rudderstack.sdk.kotlin.core.plugins.RudderStackDataplanePlugin
 import com.rudderstack.sdk.kotlin.core.plugins.SchemaGuardPlugin
+import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -72,12 +76,24 @@ import java.util.concurrent.ConcurrentHashMap
 open class Analytics protected constructor(
     val configuration: Configuration,
     analyticsConfiguration: AnalyticsConfiguration,
+    // A shut-down instance can still hold identity changes that it has not saved yet.
     internal val userIdentityState: State<UserIdentity> = State(
-        initialState = UserIdentity.initialState(
-            analyticsConfiguration.storage
-        )
+        initialState = RunningWriteKeys.closingInstanceIdentity(configuration.writeKey, analyticsConfiguration.storage)
+            ?: UserIdentity.initialState(analyticsConfiguration.storage)
     ),
 ) : AnalyticsConfiguration by analyticsConfiguration, Platform {
+
+    // Completes after this instance closes its store, so the next instance for the write key may write to it.
+    internal val storeClosed: CompletableJob = Job()
+
+    // Null when another running instance holds the write key.
+    private val storeFree: Job? = RunningWriteKeys.claim(this)
+
+    // Writes wait until the previous instance for the write key closes the store, so two instances never write to it at once.
+    private val gatedStorage = storeFree?.takeUnless { it.isCompleted }
+        ?.let { GatedStorage(analyticsConfiguration.storage, it) }
+
+    final override val storage: Storage = gatedStorage ?: analyticsConfiguration.storage
 
     private val pluginChain: PluginChain = PluginChain().also { it.analytics = this }
 
@@ -117,7 +133,7 @@ open class Analytics protected constructor(
 
     init {
         logger.info("Analytics(core): Initialized with configuration: $configuration")
-        if (!RunningWriteKeys.claim(this)) {
+        if (storeFree == null) {
             isAnalyticsShutdown = true
             logger.error(
                 "Analytics(core): An instance for this write key already runs in this process. This instance does " +
@@ -285,7 +301,7 @@ open class Analytics protected constructor(
                 logger = logger,
             )
         )
-        analyticsScope.launch(keyValueStorageDispatcher) {
+        launchStoreWrite(keyValueStorageDispatcher) {
             userIdentityState.value.storeUserIdAndTraits(
                 storage = storage
             )
@@ -325,7 +341,7 @@ open class Analytics protected constructor(
         userIdentityState.dispatch(
             SetUserIdForAliasEvent(newId = newId, logger = logger)
         )
-        analyticsScope.launch(keyValueStorageDispatcher) {
+        launchStoreWrite(keyValueStorageDispatcher) {
             userIdentityState.value.storeUserId(storage = storage)
         }
 
@@ -396,24 +412,37 @@ open class Analytics protected constructor(
         if (!isAnalyticsActive()) return
 
         isAnalyticsShutdown = true
-        RunningWriteKeys.release(this)
         logger.info("Analytics(core): Initiating shutdown")
 
         processEventChannel.close()
         processEventJob?.invokeOnCompletion {
             shutdownHook()
-        }
+        } ?: shutdownHook()
     }
 
     private fun shutdownHook() {
         analyticsJob.invokeOnCompletion {
-            closeAndCleanupStorage()
-            logger.info("Analytics(core): Shutdown completed")
+            // The write key stays held until the store closes, and the store closes only after it is free.
+            storeFree?.invokeOnCompletion { closeAndReleaseStorage() }
         }
         analyticsScope.launch {
+            val dataplanePlugins = pluginChain.findAll(Plugin.PluginType.Terminal, RudderStackDataplanePlugin::class)
             this@Analytics.pluginChain.removeAll()
+            // The scope cancel below stops the write loop, so the loop first stores the events that it already holds.
+            dataplanePlugins.forEach { it.awaitStoredEvents() }
+            gatedStorage?.awaitWaitingWrites()
         }.invokeOnCompletion {
             analyticsScope.cancel()
+        }
+    }
+
+    private fun closeAndReleaseStorage() {
+        try {
+            closeAndCleanupStorage()
+            logger.info("Analytics(core): Shutdown completed")
+        } finally {
+            storeClosed.complete()
+            RunningWriteKeys.release(this)
         }
     }
 
@@ -486,7 +515,7 @@ open class Analytics protected constructor(
         if (!isAnalyticsActive()) return
 
         userIdentityState.dispatch(ResetUserIdentityAction(options.entries))
-        analyticsScope.launch(keyValueStorageDispatcher) {
+        launchStoreWrite(keyValueStorageDispatcher) {
             userIdentityState.value.resetUserIdentity(
                 storage = storage,
                 entries = options.entries
@@ -572,7 +601,7 @@ open class Analytics protected constructor(
         }
 
     private fun storeAnonymousId(): Job {
-        return analyticsScope.launch(keyValueStorageDispatcher) {
+        return launchStoreWrite(keyValueStorageDispatcher) {
             val anonymousId = userIdentityState.value.anonymousId
             if (storage.readString(StorageKeys.ANONYMOUS_ID, String.empty()) != anonymousId) {
                 userIdentityState.value.storeAnonymousId(storage = storage)

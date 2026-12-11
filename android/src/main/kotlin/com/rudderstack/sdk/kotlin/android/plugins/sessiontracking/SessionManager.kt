@@ -10,10 +10,10 @@ import com.rudderstack.sdk.kotlin.core.Analytics
 import com.rudderstack.sdk.kotlin.core.internals.statemanagement.State
 import com.rudderstack.sdk.kotlin.core.internals.storage.Storage
 import com.rudderstack.sdk.kotlin.core.internals.utils.DateTimeUtils
+import com.rudderstack.sdk.kotlin.core.internals.utils.launchStoreWrite
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.properties.Delegates
@@ -241,7 +241,7 @@ internal class SessionManager(
     }
 
     private fun withSessionDispatcher(block: suspend () -> Unit) {
-        analytics.analyticsScope.launch(sessionDispatcher) { block() }
+        analytics.launchStoreWrite(sessionDispatcher, block)
     }
 
     private fun shouldStartNewSessionOnForeground(): Boolean {
