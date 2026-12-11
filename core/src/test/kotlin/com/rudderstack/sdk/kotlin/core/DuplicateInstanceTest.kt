@@ -6,6 +6,7 @@ import com.rudderstack.sdk.kotlin.core.internals.models.SourceConfig
 import com.rudderstack.sdk.kotlin.core.internals.storage.LibraryVersion
 import com.rudderstack.sdk.kotlin.core.internals.storage.Storage
 import com.rudderstack.sdk.kotlin.core.internals.storage.StorageKeys
+import com.rudderstack.sdk.kotlin.core.internals.storage.inmemory.provideInMemoryStorage
 import com.rudderstack.sdk.kotlin.core.internals.utils.RunningWriteKeys
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -14,6 +15,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.spyk
 import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
@@ -42,6 +44,7 @@ class DuplicateInstanceTest {
     private val testDispatcher = StandardTestDispatcher()
     private val instances = mutableListOf<MockedInstance>()
     private var failNextStart = false
+    private var nextStorage: (() -> Storage)? = null
 
     @BeforeEach
     fun setup() {
@@ -164,6 +167,24 @@ class DuplicateInstanceTest {
         }
 
         @Test
+        fun `when a new instance uses a different store for the write key, then it reads its own user and not the closing user`() {
+            val writeKey = uniqueWriteKey()
+            nextStorage = { spyk(provideInMemoryStorage(writeKey, mockk(relaxed = true))) }
+            val inMemory = Analytics(configuration(writeKey, StorageType.IN_MEMORY))
+            inMemory.identify("memory-user")
+            inMemory.shutdown()
+            nextStorage = {
+                mockk<Storage>(relaxed = true).also {
+                    every { it.readString(StorageKeys.USER_ID, defaultVal = any()) } returns "disk-user"
+                }
+            }
+
+            val onDisk = Analytics(configuration(writeKey, StorageType.FILE))
+
+            assertEquals("disk-user", onDisk.userId)
+        }
+
+        @Test
         fun `when the next instance also shuts down before the close, then a third instance writes only after both closes`() {
             val writeKey = uniqueWriteKey()
             val old = Analytics(configuration(writeKey))
@@ -245,7 +266,7 @@ class DuplicateInstanceTest {
 
 
     private inner class MockedInstance {
-        val storage: Storage = mockk(relaxed = true)
+        val storage: Storage = nextStorage?.invoke()?.also { nextStorage = null } ?: mockk(relaxed = true)
         val logger: Logger = mockk(relaxed = true)
         val configuration: AnalyticsConfiguration = mockk(relaxed = true)
         private val job = SupervisorJob()

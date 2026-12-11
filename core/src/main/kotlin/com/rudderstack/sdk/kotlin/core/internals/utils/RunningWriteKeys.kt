@@ -2,6 +2,8 @@ package com.rudderstack.sdk.kotlin.core.internals.utils
 
 import com.rudderstack.sdk.kotlin.core.Analytics
 import com.rudderstack.sdk.kotlin.core.internals.models.useridentity.UserIdentity
+import com.rudderstack.sdk.kotlin.core.internals.storage.Storage
+import com.rudderstack.sdk.kotlin.core.internals.storage.sharesDataWith
 import kotlinx.coroutines.Job
 import java.lang.ref.WeakReference
 
@@ -48,9 +50,12 @@ object RunningWriteKeys {
 
     /**
      * Returns the user identity in memory of the shut-down instance that holds [writeKey], or `null`.
+     * Returns `null` also when that instance does not keep its data in the same place as [storage].
      */
-    internal fun closingInstanceIdentity(writeKey: String): UserIdentity? = synchronized(instances) {
-        instances[writeKey]?.analytics?.takeIf { it.isAnalyticsShutdown }?.userIdentityState?.value
+    internal fun closingInstanceIdentity(writeKey: String, storage: Storage): UserIdentity? = synchronized(instances) {
+        instances[writeKey]?.analytics
+            ?.takeIf { it.isAnalyticsShutdown && it.storage.sharesDataWith(storage) }
+            ?.userIdentityState?.value
     }
 
     /**

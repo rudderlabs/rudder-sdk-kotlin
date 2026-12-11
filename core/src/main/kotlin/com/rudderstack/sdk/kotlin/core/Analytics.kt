@@ -43,6 +43,7 @@ import com.rudderstack.sdk.kotlin.core.internals.utils.addNameAndCategoryToPrope
 import com.rudderstack.sdk.kotlin.core.internals.utils.empty
 import com.rudderstack.sdk.kotlin.core.internals.utils.isAnalyticsActive
 import com.rudderstack.sdk.kotlin.core.internals.utils.isSourceEnabledWithLogging
+import com.rudderstack.sdk.kotlin.core.internals.utils.launchStoreWrite
 import com.rudderstack.sdk.kotlin.core.internals.utils.resolvePreferredPreviousId
 import com.rudderstack.sdk.kotlin.core.plugins.ContextSnapshotPlugin
 import com.rudderstack.sdk.kotlin.core.plugins.LibraryInfoPlugin
@@ -77,7 +78,7 @@ open class Analytics protected constructor(
     analyticsConfiguration: AnalyticsConfiguration,
     // A shut-down instance can still hold identity changes that it has not saved yet.
     internal val userIdentityState: State<UserIdentity> = State(
-        initialState = RunningWriteKeys.closingInstanceIdentity(configuration.writeKey)
+        initialState = RunningWriteKeys.closingInstanceIdentity(configuration.writeKey, analyticsConfiguration.storage)
             ?: UserIdentity.initialState(analyticsConfiguration.storage)
     ),
 ) : AnalyticsConfiguration by analyticsConfiguration, Platform {
@@ -300,7 +301,7 @@ open class Analytics protected constructor(
                 logger = logger,
             )
         )
-        analyticsScope.launch(keyValueStorageDispatcher) {
+        launchStoreWrite(keyValueStorageDispatcher) {
             userIdentityState.value.storeUserIdAndTraits(
                 storage = storage
             )
@@ -340,7 +341,7 @@ open class Analytics protected constructor(
         userIdentityState.dispatch(
             SetUserIdForAliasEvent(newId = newId, logger = logger)
         )
-        analyticsScope.launch(keyValueStorageDispatcher) {
+        launchStoreWrite(keyValueStorageDispatcher) {
             userIdentityState.value.storeUserId(storage = storage)
         }
 
@@ -514,7 +515,7 @@ open class Analytics protected constructor(
         if (!isAnalyticsActive()) return
 
         userIdentityState.dispatch(ResetUserIdentityAction(options.entries))
-        analyticsScope.launch(keyValueStorageDispatcher) {
+        launchStoreWrite(keyValueStorageDispatcher) {
             userIdentityState.value.resetUserIdentity(
                 storage = storage,
                 entries = options.entries
@@ -600,7 +601,7 @@ open class Analytics protected constructor(
         }
 
     private fun storeAnonymousId(): Job {
-        return analyticsScope.launch(keyValueStorageDispatcher) {
+        return launchStoreWrite(keyValueStorageDispatcher) {
             val anonymousId = userIdentityState.value.anonymousId
             if (storage.readString(StorageKeys.ANONYMOUS_ID, String.empty()) != anonymousId) {
                 userIdentityState.value.storeAnonymousId(storage = storage)
