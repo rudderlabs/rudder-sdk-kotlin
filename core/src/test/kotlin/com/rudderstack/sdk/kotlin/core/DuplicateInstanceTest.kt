@@ -3,11 +3,9 @@ package com.rudderstack.sdk.kotlin.core
 import com.rudderstack.sdk.kotlin.core.internals.logger.Logger
 import com.rudderstack.sdk.kotlin.core.internals.logger.LoggerAnalytics
 import com.rudderstack.sdk.kotlin.core.internals.models.SourceConfig
-import com.rudderstack.sdk.kotlin.core.internals.statemanagement.State
 import com.rudderstack.sdk.kotlin.core.internals.storage.LibraryVersion
 import com.rudderstack.sdk.kotlin.core.internals.storage.Storage
 import com.rudderstack.sdk.kotlin.core.internals.storage.StorageKeys
-import com.rudderstack.sdk.kotlin.core.internals.utils.DateTimeUtils
 import com.rudderstack.sdk.kotlin.core.internals.utils.RunningWriteKeys
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -18,10 +16,8 @@ import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.verify
-import io.mockk.verifyOrder
-import com.rudderstack.sdk.kotlin.core.internals.plugins.Plugin
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlin.concurrent.thread
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -39,10 +35,6 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 
 private const val DUPLICATE_ERROR = "An instance for this write key already runs in this process"
-// The bit that tells the generated constructor to use the default for its third parameter.
-private const val USER_IDENTITY_DEFAULT_MASK = 0b100
-private const val CALL_TIME = "2026-12-10T10:00:00.000Z"
-private const val REPLAY_TIME = "2026-12-10T10:00:30.000Z"
 private const val SLOW_ROLLOVER_MS = 100L
 
 class DuplicateInstanceTest {
@@ -135,25 +127,6 @@ class DuplicateInstanceTest {
     }
 
     @Test
-    fun `given a platform module built against the old constructor, when it creates an instance through it, then the instance starts`() {
-        val writeKey = uniqueWriteKey()
-        val oldDefaultsConstructor = Analytics::class.java.getDeclaredConstructor(
-            Configuration::class.java,
-            AnalyticsConfiguration::class.java,
-            State::class.java,
-            Int::class.javaPrimitiveType,
-            Class.forName("kotlin.jvm.internal.DefaultConstructorMarker"),
-        ).apply { isAccessible = true }
-
-        val analytics = oldDefaultsConstructor.newInstance(
-            configuration(writeKey), MockedInstance().also { instances += it }.configuration, null, USER_IDENTITY_DEFAULT_MASK, null
-        )
-
-        assertEquals(ANONYMOUS_ID, analytics.anonymousId)
-        assertSame(analytics, RunningWriteKeys.find(writeKey))
-    }
-
-    @Test
     fun `given instances with different write keys, when they are created, then all of them start`() {
         val differentKeys = List(3) { Analytics(configuration(uniqueWriteKey())) }
 
@@ -165,31 +138,53 @@ class DuplicateInstanceTest {
     inner class GivenAnInstanceThatShutDownAndStillClosesItsStore {
 
         @Test
-        fun `when a new instance is created for its write key at once, then the new instance uses the store only after the close`() {
+        fun `when a new instance is created for its write key at once, then it starts with the old identity and writes only after the close`() {
             val writeKey = uniqueWriteKey()
             val old = Analytics(configuration(writeKey))
+            val oldStoreWrite = holdEventWrites(instances[0])
             old.identify("old-user")
+            old.track("old-event")
             old.shutdown()
-            mockkObject(DateTimeUtils)
-            every { DateTimeUtils.now() } returns CALL_TIME
 
             val next = Analytics(configuration(writeKey))
             next.track("next-event")
+            testDispatcher.scheduler.runCurrent()
 
             assertSame(next, RunningWriteKeys.find(writeKey))
-            assertNull(next.userId)
-            verify(exactly = 0) { instances[1].configuration.storage }
-            every { DateTimeUtils.now() } returns REPLAY_TIME
+            assertEquals("old-user", next.userId)
+            verify(exactly = 0) { instances[0].storage.close() }
+            coVerify(exactly = 0) { instances[1].storage.write(any(), any<String>()) }
+            oldStoreWrite.complete(Unit)
             testDispatcher.scheduler.runCurrent()
-            verifyOrder {
+            coVerifyOrder {
+                instances[0].storage.write(StorageKeys.EVENT, match<String> { it.contains("old-event") })
                 instances[0].storage.close()
-                instances[1].storage.readString(StorageKeys.ANONYMOUS_ID, any())
+                instances[1].storage.write(StorageKeys.EVENT, match<String> { it.contains("next-event") })
             }
-            coVerify(exactly = 1) {
-                instances[1].storage.write(
-                    StorageKeys.EVENT,
-                    match<String> { it.contains("next-event") && it.contains("\"originalTimestamp\":\"$CALL_TIME\"") }
-                )
+        }
+
+        @Test
+        fun `when the next instance also shuts down before the close, then a third instance writes only after both closes`() {
+            val writeKey = uniqueWriteKey()
+            val old = Analytics(configuration(writeKey))
+            val oldStoreWrite = holdEventWrites(instances[0])
+            old.track("old-event")
+            old.shutdown()
+            Analytics(configuration(writeKey)).shutdown()
+
+            val last = Analytics(configuration(writeKey))
+            last.track("last-event")
+            testDispatcher.scheduler.runCurrent()
+
+            assertSame(last, RunningWriteKeys.find(writeKey))
+            verify(exactly = 0) { instances[1].storage.close() }
+            coVerify(exactly = 0) { instances[2].storage.write(any(), any<String>()) }
+            oldStoreWrite.complete(Unit)
+            testDispatcher.scheduler.runCurrent()
+            coVerifyOrder {
+                instances[0].storage.close()
+                instances[1].storage.close()
+                instances[2].storage.write(StorageKeys.EVENT, match<String> { it.contains("last-event") })
             }
         }
 
@@ -209,53 +204,9 @@ class DuplicateInstanceTest {
             }
         }
 
-        @Test
-        fun `when a plugin added while the new instance waits reads the anonymous ID on another thread at the start, then it gets the stored ID`() {
-            val writeKey = uniqueWriteKey()
-            Analytics(configuration(writeKey)).shutdown()
-            val next = Analytics(configuration(writeKey))
-            val reader = object : Plugin {
-                override val pluginType = Plugin.PluginType.Utility
-                override lateinit var analytics: Analytics
-                var anonymousIdSeen: String? = null
-
-                override fun setup(analytics: Analytics) {
-                    super.setup(analytics)
-                    thread { anonymousIdSeen = analytics.anonymousId }.join()
-                }
-            }
-
-            next.add(reader)
-            testDispatcher.scheduler.runCurrent()
-
-            assertEquals(ANONYMOUS_ID, reader.anonymousIdSeen)
-        }
-
-        @Test
-        fun `when the waiting instance shuts down before it starts, then the instance after it waits for it, and a running one refuses others`() {
-            val writeKey = uniqueWriteKey()
-            Analytics(configuration(writeKey)).shutdown()
-            val waiting = Analytics(configuration(writeKey))
-            val refused = Analytics(configuration(writeKey))
-            waiting.track("waiting-event")
-            waiting.shutdown()
-
-            val last = Analytics(configuration(writeKey))
-            assertSame(last, RunningWriteKeys.find(writeKey))
-            testDispatcher.scheduler.runCurrent()
-
-            assertTrue(refused.isAnalyticsShutdown)
-            assertEquals(1, instances[2].duplicateErrors())
-            assertTrue(waiting.isAnalyticsShutdown)
-            assertFalse(last.isAnalyticsShutdown)
-            coVerify(exactly = 1) { instances[1].storage.write(StorageKeys.EVENT, match<String> { it.contains("waiting-event") }) }
-            verifyOrder {
-                instances[0].storage.close()
-                instances[1].storage.readString(StorageKeys.ANONYMOUS_ID, any())
-                instances[1].storage.close()
-                instances[3].storage.readString(StorageKeys.ANONYMOUS_ID, any())
-            }
-            assertSame(last, RunningWriteKeys.find(writeKey))
+        // The old instance cannot close its store until the returned job completes, because shutdown first stores the queued events.
+        private fun holdEventWrites(instance: MockedInstance) = CompletableDeferred<Unit>().also { release ->
+            coEvery { instance.storage.write(StorageKeys.EVENT, any<String>()) } coAnswers { release.await() }
         }
     }
 

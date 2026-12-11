@@ -25,6 +25,7 @@ internal class PropertiesFile(
      */
     @Suppress("TooGenericExceptionCaught")
     internal fun load() {
+        properties.clear()
         if (propsFile.exists()) {
             try {
                 FileInputStream(propsFile).use {

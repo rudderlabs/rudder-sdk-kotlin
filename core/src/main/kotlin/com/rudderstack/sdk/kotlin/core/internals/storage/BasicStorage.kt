@@ -34,7 +34,7 @@ internal class BasicStorage(
     private val logger: Logger,
     private val storageDirectory: File = File(FILE_DIRECTORY.appendWriteKey(writeKey)),
     eventStorageDirectory: File = File(storageDirectory, FILE_NAME),
-    private val propertiesFile: KeyValueStorage = PropertiesFile(storageDirectory, writeKey, logger)
+    private val propertiesFile: PropertiesFile = PropertiesFile(storageDirectory, writeKey, logger)
         .also {
             // Load properties from the properties file
             it.load()
@@ -47,6 +47,13 @@ internal class BasicStorage(
         logger = logger,
     ),
 ) : Storage {
+
+    /**
+     * Reads the values file again, because another instance for this write key changed it.
+     */
+    internal fun reloadValues() {
+        propertiesFile.load()
+    }
 
     override suspend fun write(key: StorageKeys, value: Boolean) {
         if (key != StorageKeys.EVENT) {
