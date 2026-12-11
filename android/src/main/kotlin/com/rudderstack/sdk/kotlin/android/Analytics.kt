@@ -132,8 +132,7 @@ class Analytics(
     @JvmOverloads
     fun startSession(sessionId: Long? = null) {
         logger.debug("Analytics(android): startSession() called with sessionId=${sessionId ?: "auto"}")
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { startSession(sessionId) }) return
+        if (!isAnalyticsActive() || queueUntilStarted { startSession(sessionId) }) return
 
         if (sessionId != null && sessionId.toString().length < MIN_SESSION_ID_LENGTH) {
             logger.error("Analytics(android): Session Id should be at least $MIN_SESSION_ID_LENGTH digits")
@@ -148,8 +147,7 @@ class Analytics(
      */
     fun endSession() {
         logger.debug("Analytics(android): endSession() called")
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { endSession() }) return
+        if (!isAnalyticsActive() || queueUntilStarted { endSession() }) return
 
         sessionTrackingPlugin.sessionManager.endSession()
     }
@@ -170,8 +168,7 @@ class Analytics(
      */
     fun setConsent(options: ConsentManagementOptions) {
         logger.debug("Analytics(android): setConsent() called")
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { setConsent(options) }) return
+        if (!isAnalyticsActive() || queueUntilStarted { setConsent(options) }) return
 
         if (!consentManagementState.value.active) {
             logger.warn(
@@ -214,8 +211,7 @@ class Analytics(
      */
     override fun reset(options: ResetOptions) {
         logger.debug("Analytics(android): reset() called")
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { reset(options) }) return
+        if (!isAnalyticsActive() || queueUntilStarted { reset(options) }) return
 
         if (options !is AndroidResetOption) {
             logger.debug("Analytics(android): The options should be of type Android ResetOptions")
@@ -241,8 +237,7 @@ class Analytics(
      */
     override fun flush() {
         logger.debug("Analytics(android): flush() called")
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { flush() }) return
+        if (!isAnalyticsActive() || queueUntilStarted { flush() }) return
 
         super.flush()
 
@@ -302,8 +297,7 @@ class Analytics(
     @Synchronized
     fun setNavigationDestinationsTracking(navController: NavController, activity: Activity) {
         logger.debug("Analytics(android): setNavigationDestinationsTracking() called")
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { setNavigationDestinationsTracking(navController, activity) }) return
+        if (!isAnalyticsActive() || queueUntilStarted { setNavigationDestinationsTracking(navController, activity) }) return
 
         if (navControllerTrackingPlugin == null) {
             navControllerTrackingPlugin = NavControllerTrackingPlugin().also {
@@ -328,8 +322,7 @@ class Analytics(
      */
     override fun add(plugin: Plugin) {
         logger.debug("Analytics(android): add() called with plugin=${plugin::class.simpleName}")
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { add(plugin) }) return
+        if (!isAnalyticsActive() || queueUntilStarted { add(plugin) }) return
 
         if (plugin is IntegrationPlugin) {
             integrationsManagementPlugin.addIntegration(plugin)
@@ -347,8 +340,7 @@ class Analytics(
      */
     override fun remove(plugin: Plugin) {
         logger.debug("Analytics(android): remove() called with plugin=${plugin::class.simpleName}")
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { remove(plugin) }) return
+        if (!isAnalyticsActive() || queueUntilStarted { remove(plugin) }) return
 
         if (plugin is IntegrationPlugin) {
             integrationsManagementPlugin.removeIntegration(plugin)

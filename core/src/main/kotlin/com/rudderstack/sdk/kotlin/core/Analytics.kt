@@ -43,6 +43,7 @@ import com.rudderstack.sdk.kotlin.core.internals.utils.empty
 import com.rudderstack.sdk.kotlin.core.internals.utils.isAnalyticsActive
 import com.rudderstack.sdk.kotlin.core.internals.utils.isSourceEnabledWithLogging
 import com.rudderstack.sdk.kotlin.core.internals.utils.resolvePreferredPreviousId
+import com.rudderstack.sdk.kotlin.core.internals.utils.safelyExecute
 import com.rudderstack.sdk.kotlin.core.plugins.ContextSnapshotPlugin
 import com.rudderstack.sdk.kotlin.core.plugins.LibraryInfoPlugin
 import com.rudderstack.sdk.kotlin.core.plugins.RudderStackDataplanePlugin
@@ -174,8 +175,9 @@ open class Analytics protected constructor(
     @InternalRudderApi
     protected fun queueUntilStarted(call: () -> Unit): Boolean {
         if (!isWaitingForWriteKey) return false
+        val waitingCall = WaitingCall(call, DateTimeUtils.now())
         return synchronized(waitingCallsLock) {
-            waitingCalls?.addLast(WaitingCall(call, DateTimeUtils.now())) != null
+            waitingCalls?.addLast(waitingCall) != null
         }
     }
 
@@ -202,14 +204,20 @@ open class Analytics protected constructor(
     private fun startAfterWait() {
         startingThread = Thread.currentThread()
         try {
-            runCatching { startCore() }.onFailure {
-                logger.error("Analytics(core): The start failed. This instance shuts down.", it)
-                shutdown()
-            }
+            safelyExecute(
+                block = { startCore() },
+                onException = {
+                    logger.error("Analytics(core): The start failed. This instance shuts down.", it)
+                    shutdown()
+                },
+            )
             while (true) {
                 val waitingCall = takeNextWaitingCall() ?: break
                 replayedCallTime = waitingCall.time
-                runCatching { waitingCall.run() }.onFailure { logger.error("Analytics(core): A queued call failed.", it) }
+                safelyExecute(
+                    block = { waitingCall.run() },
+                    onException = { logger.error("Analytics(core): A queued call failed.", it) },
+                )
                 replayedCallTime = null
             }
         } finally {
@@ -271,8 +279,7 @@ open class Analytics protected constructor(
     @JvmOverloads
     fun track(name: String, properties: Properties = emptyJsonObject, options: RudderOption = RudderOption()) {
         logger.debug("Analytics(core): track() called with event='$name', properties=$properties, options=$options")
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { track(name, properties, options) }) return
+        if (!isAnalyticsActive() || queueUntilStarted { track(name, properties, options) }) return
         if (!isSourceEnabledWithLogging()) return
 
         val event = TrackEvent(
@@ -309,8 +316,7 @@ open class Analytics protected constructor(
             "Analytics(core): screen() called with " +
                 "screenName='$screenName', category='$category', properties=$properties, options=$options"
         )
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { screen(screenName, category, properties, options) }) return
+        if (!isAnalyticsActive() || queueUntilStarted { screen(screenName, category, properties, options) }) return
         if (!isSourceEnabledWithLogging()) return
 
         val updatedProperties = addNameAndCategoryToProperties(screenName, category, properties)
@@ -340,8 +346,7 @@ open class Analytics protected constructor(
     @JvmOverloads
     fun group(groupId: String, traits: Traits = emptyJsonObject, options: RudderOption = RudderOption()) {
         logger.debug("Analytics(core): group() called with groupId='$groupId', traits=$traits, options=$options")
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { group(groupId, traits, options) }) return
+        if (!isAnalyticsActive() || queueUntilStarted { group(groupId, traits, options) }) return
         if (!isSourceEnabledWithLogging()) return
 
         val event = GroupEvent(
@@ -369,8 +374,7 @@ open class Analytics protected constructor(
     @JvmOverloads
     fun identify(userId: String = String.empty(), traits: Traits = emptyJsonObject, options: RudderOption = RudderOption()) {
         logger.debug("Analytics(core): identify() called with userId='$userId', traits=$traits, options=$options")
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { identify(userId, traits, options) }) return
+        if (!isAnalyticsActive() || queueUntilStarted { identify(userId, traits, options) }) return
 
         if (!this.userId.isNullOrEmpty() && this.userId != userId) {
             reset()
@@ -417,8 +421,7 @@ open class Analytics protected constructor(
     @JvmOverloads
     fun alias(newId: String, previousId: String = String.empty(), options: RudderOption = RudderOption()) {
         logger.debug("Analytics(core): alias() called with newId='$newId', previousId='$previousId', options=$options")
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { alias(newId, previousId, options) }) return
+        if (!isAnalyticsActive() || queueUntilStarted { alias(newId, previousId, options) }) return
 
         val updatedPreviousId = userIdentityState.value.resolvePreferredPreviousId(previousId)
         userIdentityState.dispatch(
@@ -477,9 +480,7 @@ open class Analytics protected constructor(
      */
     open fun flush() {
         logger.debug("Analytics(core): flush() called")
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { flush() }) return
-        if (!isSourceEnabledWithLogging()) return
+        if (!isAnalyticsActive() || queueUntilStarted { flush() } || !isSourceEnabledWithLogging()) return
 
         this.pluginChain.applyClosure {
             if (it is RudderStackDataplanePlugin) {
@@ -519,8 +520,7 @@ open class Analytics protected constructor(
             }
         }
         analyticsScope.launch {
-            val dataplanePlugins = mutableListOf<RudderStackDataplanePlugin>()
-            pluginChain.applyClosure { if (it is RudderStackDataplanePlugin) dataplanePlugins += it }
+            val dataplanePlugins = pluginChain.findAll(Plugin.PluginType.Terminal, RudderStackDataplanePlugin::class)
             this@Analytics.pluginChain.removeAll()
             // The scope cancel below stops the write loop, so the loop first stores the events that it already holds.
             dataplanePlugins.forEach { it.awaitStoredEvents() }
@@ -560,8 +560,7 @@ open class Analytics protected constructor(
      */
     open fun add(plugin: Plugin) {
         logger.debug("Analytics(core): add() called with plugin=${plugin::class.simpleName}")
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { add(plugin) }) return
+        if (!isAnalyticsActive() || queueUntilStarted { add(plugin) }) return
 
         this.pluginChain.add(plugin)
     }
@@ -573,8 +572,7 @@ open class Analytics protected constructor(
      */
     open fun remove(plugin: Plugin) {
         logger.debug("Analytics(core): remove() called with plugin=${plugin::class.simpleName}")
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { remove(plugin) }) return
+        if (!isAnalyticsActive() || queueUntilStarted { remove(plugin) }) return
 
         this.pluginChain.remove(plugin)
     }
@@ -597,8 +595,7 @@ open class Analytics protected constructor(
      */
     open fun reset(options: ResetOptions = ResetOptions()) {
         logger.debug("Analytics(core): reset() called")
-        if (!isAnalyticsActive()) return
-        if (queueUntilStarted { reset(options) }) return
+        if (!isAnalyticsActive() || queueUntilStarted { reset(options) }) return
 
         userIdentityState.dispatch(ResetUserIdentityAction(options.entries))
         analyticsScope.launch(keyValueStorageDispatcher) {

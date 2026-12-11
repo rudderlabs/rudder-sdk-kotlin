@@ -46,11 +46,10 @@ object RunningWriteKeys {
             val holders = instances.getOrPut(writeKey) { mutableListOf() }
             next = takeNextToStart(holders)
             val last = holders.lastOrNull()?.analytics
-            when {
-                last != null && !last.isShutdownRequested -> Claim.REFUSED
-                holders.isEmpty() -> Claim.NOW.also { holders += Holder(analytics, usesStore = true) }
-                else -> Claim.AFTER_RELEASE.also { holders += Holder(analytics, usesStore = false) }
-            }
+            if (last != null && !last.isShutdownRequested) return@synchronized Claim.REFUSED
+            val usesStore = holders.isEmpty()
+            holders += Holder(analytics, usesStore)
+            if (usesStore) Claim.NOW else Claim.AFTER_RELEASE
         }
         next?.onWriteKeyReleased()
         return claim

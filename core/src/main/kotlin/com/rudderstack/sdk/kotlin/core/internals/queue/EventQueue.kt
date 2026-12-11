@@ -98,9 +98,8 @@ internal class EventQueue(
         flushPoliciesFacade.cancelSchedule()
     }
 
-    // Suspends until the write loop stores the events that it received before stop(); returns at once while the queue runs.
+    // Call it only after stop(): it suspends until the write loop stores the events that it received before.
     internal suspend fun awaitStoredEvents() {
-        if (running) return
         writeJob?.join()
     }
 

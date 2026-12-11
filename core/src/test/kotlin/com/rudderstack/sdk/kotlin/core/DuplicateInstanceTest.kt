@@ -24,7 +24,6 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -46,7 +45,6 @@ private const val SLOW_ROLLOVER_MS = 100L
 class DuplicateInstanceTest {
 
     private val testDispatcher = StandardTestDispatcher()
-    private val testScope = TestScope(testDispatcher)
     private val instances = mutableListOf<MockedInstance>()
     private var failNextStart = false
 
