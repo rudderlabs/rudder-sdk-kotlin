@@ -89,9 +89,10 @@ open class Analytics protected constructor(
     private val storeFree: Job? = RunningWriteKeys.claim(this)
 
     // Writes wait until the previous instance for the write key closes the store, so two instances never write to it at once.
-    final override val storage: Storage = storeFree?.takeUnless { it.isCompleted }
+    private val gatedStorage = storeFree?.takeUnless { it.isCompleted }
         ?.let { GatedStorage(analyticsConfiguration.storage, it) }
-        ?: analyticsConfiguration.storage
+
+    final override val storage: Storage = gatedStorage ?: analyticsConfiguration.storage
 
     private val pluginChain: PluginChain = PluginChain().also { it.analytics = this }
 
@@ -428,6 +429,7 @@ open class Analytics protected constructor(
             this@Analytics.pluginChain.removeAll()
             // The scope cancel below stops the write loop, so the loop first stores the events that it already holds.
             dataplanePlugins.forEach { it.awaitStoredEvents() }
+            gatedStorage?.awaitWaitingWrites()
         }.invokeOnCompletion {
             analyticsScope.cancel()
         }

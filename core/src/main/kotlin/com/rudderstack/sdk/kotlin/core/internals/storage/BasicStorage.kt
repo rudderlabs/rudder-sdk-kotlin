@@ -51,8 +51,13 @@ internal class BasicStorage(
     /**
      * Reads the values file again, because another instance for this write key changed it.
      */
+    @Suppress("TooGenericExceptionCaught")
     internal fun reloadValues() {
-        propertiesFile.load()
+        try {
+            propertiesFile.load()
+        } catch (e: Exception) {
+            logger.error("BasicStorage: Failed to reload the properties file", e)
+        }
     }
 
     override suspend fun write(key: StorageKeys, value: Boolean) {

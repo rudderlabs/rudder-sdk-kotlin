@@ -189,6 +189,29 @@ class DuplicateInstanceTest {
         }
 
         @Test
+        fun `when the next instance resets the user and shuts down before the close, then it saves the reset before its own close`() {
+            val writeKey = uniqueWriteKey()
+            val old = Analytics(configuration(writeKey))
+            val oldStoreWrite = holdEventWrites(instances[0])
+            old.track("old-event")
+            old.shutdown()
+
+            val next = Analytics(configuration(writeKey))
+            testDispatcher.scheduler.runCurrent()
+            next.reset()
+            next.shutdown()
+            testDispatcher.scheduler.runCurrent()
+            oldStoreWrite.complete(Unit)
+            testDispatcher.scheduler.runCurrent()
+
+            coVerifyOrder {
+                instances[0].storage.close()
+                instances[1].storage.remove(StorageKeys.USER_ID)
+                instances[1].storage.close()
+            }
+        }
+
+        @Test
         fun `when its write queue still holds events at the shutdown, then it stores them before it closes the store`() {
             val analytics = Analytics(configuration(uniqueWriteKey()))
             coEvery { instances[0].storage.rollover() } coAnswers { delay(SLOW_ROLLOVER_MS) }
