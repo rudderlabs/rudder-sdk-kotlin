@@ -253,6 +253,17 @@ open class Analytics protected constructor(
     }
 
     /**
+     * Keeps the binary signature that platform modules built against earlier versions call; it ignores [userIdentityState].
+     */
+    @Suppress("UnusedParameter")
+    @Deprecated("The instance loads the user identity from its store.", level = DeprecationLevel.HIDDEN)
+    protected constructor(
+        configuration: Configuration,
+        analyticsConfiguration: AnalyticsConfiguration,
+        userIdentityState: State<UserIdentity>? = null,
+    ) : this(configuration, analyticsConfiguration)
+
+    /**
      * Secondary constructor for creating an `Analytics` instance with a default coroutine configuration.
      * The default configuration includes a coroutine scope with a SupervisorJob and a coroutine exception handler.
      *

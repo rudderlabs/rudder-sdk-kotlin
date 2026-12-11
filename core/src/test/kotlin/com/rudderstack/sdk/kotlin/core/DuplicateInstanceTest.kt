@@ -3,6 +3,7 @@ package com.rudderstack.sdk.kotlin.core
 import com.rudderstack.sdk.kotlin.core.internals.logger.Logger
 import com.rudderstack.sdk.kotlin.core.internals.logger.LoggerAnalytics
 import com.rudderstack.sdk.kotlin.core.internals.models.SourceConfig
+import com.rudderstack.sdk.kotlin.core.internals.statemanagement.State
 import com.rudderstack.sdk.kotlin.core.internals.storage.LibraryVersion
 import com.rudderstack.sdk.kotlin.core.internals.storage.Storage
 import com.rudderstack.sdk.kotlin.core.internals.storage.StorageKeys
@@ -38,6 +39,8 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 
 private const val DUPLICATE_ERROR = "An instance for this write key already runs in this process"
+// The bit that tells the generated constructor to use the default for its third parameter.
+private const val USER_IDENTITY_DEFAULT_MASK = 0b100
 private const val CALL_TIME = "2026-12-10T10:00:00.000Z"
 private const val REPLAY_TIME = "2026-12-10T10:00:30.000Z"
 private const val SLOW_ROLLOVER_MS = 100L
@@ -129,6 +132,25 @@ class DuplicateInstanceTest {
         RunningWriteKeys.markStarted(platform)
 
         assertSame(platform, RunningWriteKeys.find(writeKey))
+    }
+
+    @Test
+    fun `given a platform module built against the old constructor, when it creates an instance through it, then the instance starts`() {
+        val writeKey = uniqueWriteKey()
+        val oldDefaultsConstructor = Analytics::class.java.getDeclaredConstructor(
+            Configuration::class.java,
+            AnalyticsConfiguration::class.java,
+            State::class.java,
+            Int::class.javaPrimitiveType,
+            Class.forName("kotlin.jvm.internal.DefaultConstructorMarker"),
+        ).apply { isAccessible = true }
+
+        val analytics = oldDefaultsConstructor.newInstance(
+            configuration(writeKey), MockedInstance().also { instances += it }.configuration, null, USER_IDENTITY_DEFAULT_MASK, null
+        )
+
+        assertEquals(ANONYMOUS_ID, analytics.anonymousId)
+        assertSame(analytics, RunningWriteKeys.find(writeKey))
     }
 
     @Test
