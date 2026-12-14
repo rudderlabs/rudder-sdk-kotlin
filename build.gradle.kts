@@ -14,6 +14,9 @@ buildscript {
             classpath("org.jdom:jdom2:2.0.6.1")
             classpath("org.apache.commons:commons-lang3:3.18.0")
             classpath("com.google.guava:guava:33.7.2-jre")
+
+            // Remove once Kover's coverage reporter requires FreeMarker 2.3.35 or later.
+            classpath("org.freemarker:freemarker:2.3.35")
         }
     }
 }
