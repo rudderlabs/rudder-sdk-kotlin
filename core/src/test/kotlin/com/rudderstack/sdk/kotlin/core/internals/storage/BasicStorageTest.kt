@@ -31,7 +31,7 @@ private const val TEST_WRITE_KEY = "testWriteKey"
 class BasicStorageTest {
 
     @MockK
-    private lateinit var mockPropertiesFile: KeyValueStorage
+    private lateinit var mockPropertiesFile: PropertiesFile
 
     @MockK
     private lateinit var mockEventsFile: EventBatchFileManager

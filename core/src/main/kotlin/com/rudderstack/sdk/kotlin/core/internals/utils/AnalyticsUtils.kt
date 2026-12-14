@@ -3,6 +3,10 @@ package com.rudderstack.sdk.kotlin.core.internals.utils
 import com.rudderstack.sdk.kotlin.core.Analytics
 import com.rudderstack.sdk.kotlin.core.internals.models.SourceConfig
 import com.rudderstack.sdk.kotlin.core.internals.platform.PlatformType
+import com.rudderstack.sdk.kotlin.core.internals.storage.GatedStorage
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
  * Checks if the analytics instance is active.
@@ -72,3 +76,11 @@ internal fun Analytics.disableSource() {
         sourceConfigState.dispatch(SourceConfig.DisableSourceAction())
     }
 }
+
+/**
+ * Launches [block], which writes to the store. While the store waits for a previous instance, a shutdown waits for the whole block.
+ */
+@InternalRudderApi
+fun Analytics.launchStoreWrite(dispatcher: CoroutineDispatcher, block: suspend () -> Unit): Job =
+    (storage as? GatedStorage)?.launchWrite(analyticsScope, dispatcher, block)
+        ?: analyticsScope.launch(dispatcher) { block() }
