@@ -233,6 +233,32 @@ class DuplicateInstanceTest {
         }
 
         @Test
+        fun `when the next instance resets and then identifies while it waits, then the store keeps the identified user`() {
+            val writeKey = uniqueWriteKey()
+            val old = Analytics(configuration(writeKey))
+            val oldStoreWrite = holdEventWrites(instances[0])
+            old.track("old-event")
+            old.shutdown()
+            val next = Analytics(configuration(writeKey))
+            testDispatcher.scheduler.runCurrent()
+            // Identity jobs get their own scheduler, so the identify job can start after the store is free but before the reset resumes.
+            val identityDispatcher = StandardTestDispatcher()
+            every { instances[1].configuration.keyValueStorageDispatcher } returns identityDispatcher
+
+            next.reset()
+            identityDispatcher.scheduler.runCurrent()
+            next.identify("second-user")
+            oldStoreWrite.complete(Unit)
+            testDispatcher.scheduler.runCurrent()
+            identityDispatcher.scheduler.runCurrent()
+
+            coVerifyOrder {
+                instances[1].storage.remove(StorageKeys.USER_ID)
+                instances[1].storage.write(StorageKeys.USER_ID, "second-user")
+            }
+        }
+
+        @Test
         fun `when its write queue still holds events at the shutdown, then it stores them before it closes the store`() {
             val analytics = Analytics(configuration(uniqueWriteKey()))
             coEvery { instances[0].storage.rollover() } coAnswers { delay(SLOW_ROLLOVER_MS) }

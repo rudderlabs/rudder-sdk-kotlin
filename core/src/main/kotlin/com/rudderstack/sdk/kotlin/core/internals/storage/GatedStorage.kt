@@ -36,20 +36,27 @@ internal class GatedStorage(val storage: Storage, storeFree: Job) : Storage by s
         waitingWrites.first { it == 0 }
     }
 
+    private var lastLaunchedWrite: Job? = null
+
     /**
      * Launches [operation] in [scope] as one write, so a shutdown waits for all of it and not only for each store call in it.
+     * Each write runs after the write launched before it, so the store keeps the order of the calls across the wait.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun launchWrite(scope: CoroutineScope, dispatcher: CoroutineDispatcher, operation: suspend () -> Unit): Job {
         // Counted from the launch; ATOMIC runs the finally block even when the scope is cancelled before the start.
         waitingWrites.update { it + 1 }
-        return scope.launch(dispatcher, start = CoroutineStart.ATOMIC) {
-            try {
-                storeReady.join()
-                operation()
-            } finally {
-                waitingWrites.update { it - 1 }
-            }
+        synchronized(this) {
+            val previousWrite = lastLaunchedWrite
+            return scope.launch(dispatcher, start = CoroutineStart.ATOMIC) {
+                try {
+                    storeReady.join()
+                    previousWrite?.join()
+                    operation()
+                } finally {
+                    waitingWrites.update { it - 1 }
+                }
+            }.also { lastLaunchedWrite = it }
         }
     }
 
