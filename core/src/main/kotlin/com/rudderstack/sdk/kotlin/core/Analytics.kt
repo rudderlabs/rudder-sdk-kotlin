@@ -70,7 +70,8 @@ import java.util.concurrent.ConcurrentHashMap
  * @constructor Primary constructor for creating an `Analytics` instance with a custom coroutine configuration.
  * @param configuration The configuration object that defines settings such as write key, data plane URL, logger, etc.
  * @param analyticsConfiguration The analytics configuration object that defines coroutine settings and some other variables.
- * @param userIdentityState The state flow for user identity management. Defaults to a new [State] with the initial state.
+ * @param userIdentityState The state flow for user identity management. Defaults to the identity in memory of a
+ * shut-down instance for the same write key that still closes the same store, or else to the identity in the store.
  */
 @Suppress("TooManyFunctions")
 open class Analytics protected constructor(
