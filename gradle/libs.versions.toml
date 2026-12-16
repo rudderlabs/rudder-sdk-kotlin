@@ -26,7 +26,7 @@ clevertap-android-sdk = { strictly = "[8.4.1, 9.0.0)", prefer = "8.4.1" }
 userleap-android-sdk = { strictly = "[2.23.0, 3.0.0)", prefer = "2.23.0" }
 # Minimum patched versions of libraries that vendor SDKs bring in.
 gson = "2.8.9"
-guava = "33.7.2-android"
+guava = "33.8.0-android"
 fragment-ktx = "1.8.9"
 
 #sample application dependencies
