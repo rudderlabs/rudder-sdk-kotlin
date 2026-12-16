@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+# [2.3.2](https://github.com/rudderlabs/rudder-sdk-kotlin/compare/com.rudderstack.sdk.kotlin.android@v2.3.1...com.rudderstack.sdk.kotlin.android@v2.3.2) (2026-12-16)
+
+## Bug Fixes
+
+- **core:** Wait for whole store jobs and copy identity only from a shared store ([a2bb169](https://github.com/rudderlabs/rudder-sdk-kotlin/commit/a2bb169ec021cdb9fbf2030bdcbe429f4b5918f7))
+- **core:** Gate store writes until the previous instance closes it ([a5f9df9](https://github.com/rudderlabs/rudder-sdk-kotlin/commit/a5f9df9b9df0a582c003dcf8ead7c9d239498ed2))
+- **core:** Release the write key only after the store closes ([df1e6c4](https://github.com/rudderlabs/rudder-sdk-kotlin/commit/df1e6c49e3fe98e2cc8b07c5754ef86204ed8feb))
+
+## Refactors
+
+- **core:** Simplify the write-key wait and shutdown drain ([e175f6b](https://github.com/rudderlabs/rudder-sdk-kotlin/commit/e175f6b45e435a22e89d9e66799fb1c5ecc0d2ec))
+
+## Dependency Updates
+
+- The following workspace dependencies were updated
+  - dependencies
+    - @rudderstack/core bumped from 1.11.0 to 1.11.1
+
+
 # [2.3.1](https://github.com/rudderlabs/rudder-sdk-kotlin/compare/com.rudderstack.sdk.kotlin.android@v2.3.0...com.rudderstack.sdk.kotlin.android@v2.3.1) (2026-11-26)
 
 ## Dependency Updates

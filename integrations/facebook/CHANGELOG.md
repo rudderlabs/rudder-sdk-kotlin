@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+# [3.0.1](https://github.com/rudderlabs/rudder-sdk-kotlin/compare/com.rudderstack.integration.kotlin.facebook@v3.0.0...com.rudderstack.integration.kotlin.facebook@v3.0.1) (2026-12-16)
+
+## Bug Fixes
+
+- **facebook:** Raise the gson that the facebook sdk brings in to 2.8.9 ([4a65db9](https://github.com/rudderlabs/rudder-sdk-kotlin/commit/4a65db940ebf75ae387715d82097dcaab9c7a812))
+
+## Dependency Updates
+
+- The following workspace dependencies were updated
+  - dependencies
+    - @rudderstack/android bumped from 2.3.1 to 2.3.2
+
+
 # [3.0.0](https://github.com/rudderlabs/rudder-sdk-kotlin/compare/com.rudderstack.integration.kotlin.facebook@v2.0.3...com.rudderstack.integration.kotlin.facebook@v3.0.0) (2026-11-26)
 
 ## ⚠ Breaking Changes
