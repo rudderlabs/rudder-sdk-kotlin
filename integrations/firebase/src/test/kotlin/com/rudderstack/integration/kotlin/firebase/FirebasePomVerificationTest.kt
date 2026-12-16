@@ -78,7 +78,7 @@ class FirebasePomVerificationTest {
           <dependencies>
             <dependency>
               <groupId>org.jetbrains.kotlin</groupId>
-              <artifactId>kotlin-stdlib-jdk8</artifactId>
+              <artifactId>kotlin-stdlib</artifactId>
               <version>x.y.z</version>
               <scope>compile</scope>
             </dependency>
@@ -98,6 +98,12 @@ class FirebasePomVerificationTest {
               <groupId>com.google.firebase</groupId>
               <artifactId>firebase-bom</artifactId>
               <version>[x.y.z, x.y.z)</version>
+              <scope>runtime</scope>
+            </dependency>
+            <dependency>
+              <groupId>com.google.guava</groupId>
+              <artifactId>guava</artifactId>
+              <version>x.y.z</version>
               <scope>runtime</scope>
             </dependency>
           </dependencies>

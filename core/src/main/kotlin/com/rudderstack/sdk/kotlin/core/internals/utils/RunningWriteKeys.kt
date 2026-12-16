@@ -1,6 +1,10 @@
 package com.rudderstack.sdk.kotlin.core.internals.utils
 
 import com.rudderstack.sdk.kotlin.core.Analytics
+import com.rudderstack.sdk.kotlin.core.internals.models.useridentity.UserIdentity
+import com.rudderstack.sdk.kotlin.core.internals.storage.Storage
+import com.rudderstack.sdk.kotlin.core.internals.storage.sharesDataWith
+import kotlinx.coroutines.Job
 import java.lang.ref.WeakReference
 
 /**
@@ -33,14 +37,25 @@ object RunningWriteKeys {
     }
 
     /**
-     * Records [analytics] for its write key. Returns `false` when another running instance already holds it.
+     * Records [analytics] for its write key. Returns a job that completes when the store is free,
+     * or `null` when another running instance holds the write key.
      */
-    internal fun claim(analytics: Analytics): Boolean = synchronized(instances) {
+    internal fun claim(analytics: Analytics): Job? = synchronized(instances) {
         val writeKey = analytics.configuration.writeKey
-        val holder = instances[writeKey]?.analytics
-        val claimed = holder == null || holder.isAnalyticsShutdown
-        if (claimed) instances[writeKey] = Holder(analytics)
-        claimed
+        val previous = instances[writeKey]?.analytics
+        if (previous != null && !previous.isAnalyticsShutdown) return null
+        instances[writeKey] = Holder(analytics)
+        previous?.storeClosed ?: Job().apply { complete() }
+    }
+
+    /**
+     * Returns the user identity in memory of the shut-down instance that holds [writeKey], or `null`.
+     * Returns `null` also when that instance does not keep its data in the same place as [storage].
+     */
+    internal fun closingInstanceIdentity(writeKey: String, storage: Storage): UserIdentity? = synchronized(instances) {
+        instances[writeKey]?.analytics
+            ?.takeIf { it.isAnalyticsShutdown && it.storage.sharesDataWith(storage) }
+            ?.userIdentityState?.value
     }
 
     /**

@@ -33,26 +33,21 @@ tasks.withType<Test> {
 
 // For generating SourcesJar and JavadocJar
 tasks {
-    val sourcesJar by creating(Jar::class) {
+    register<Jar>("sourcesJar") {
         dependsOn(JavaPlugin.CLASSES_TASK_NAME)
         archiveClassifier.set("sources")
         from(sourceSets["main"].allSource)
     }
 
-    val javadocJar by creating(Jar::class) {
+    register<Jar>("javadocJar") {
         archiveClassifier.set("javadoc")
-    }
-
-    artifacts {
-        add("archives", sourcesJar)
-        add("archives", javadocJar)
     }
 }
 
 // Task to generate a Kotlin file with version constants
 tasks.register("generateVersionConstants") {
-    val outputDir = layout.buildDirectory.dir("generated/source/version")
-    val outputFile = layout.buildDirectory.file("generated/source/version/VersionConstants.kt")
+    val outputDir = layout.buildDirectory.dir("generated/versionConstants/source/version")
+    val outputFile = layout.buildDirectory.file("generated/versionConstants/source/version/VersionConstants.kt")
 
     outputs.file(outputFile)
 
@@ -77,7 +72,7 @@ tasks.named("compileKotlin") {
 }
 
 // Include the generated source folder in the source set
-sourceSets["main"].java.srcDir(layout.buildDirectory.dir("generated"))
+sourceSets["main"].java.srcDir(layout.buildDirectory.dir("generated/versionConstants"))
 
 detekt {
     config.setFrom("$rootDir/config/detekt/detekt.yml")
@@ -111,6 +106,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
 
     testRuntimeOnly(libs.junit.jupiter.engine)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
 
 apply(from = rootProject.file("gradle/publishing/publishing.gradle.kts"))

@@ -1,7 +1,7 @@
 [versions]
 
 #sdk dependencies
-agp = "8.11.1"
+agp = "9.5.3"
 android-core-ktx = "1.16.0"
 detekt = "1.23.6"
 json-assert = "1.5.0"
@@ -24,6 +24,9 @@ facebook-android-sdk = { strictly = "[19.0.0, 20.0.0)", prefer = "19.0.0" }
 android-sdk-ui = { strictly = "[45.0.0, 46.0.0)", prefer = "45.0.0" } #braze
 clevertap-android-sdk = { strictly = "[8.4.1, 9.0.0)", prefer = "8.4.1" }
 userleap-android-sdk = { strictly = "[2.23.0, 3.0.0)", prefer = "2.23.0" }
+# Minimum patched versions of libraries that vendor SDKs bring in.
+gson = "2.8.9"
+guava = "33.7.2-android"
 fragment-ktx = "1.8.9"
 
 #sample application dependencies
@@ -51,10 +54,13 @@ androidx-navigation-compose = { module = "androidx.navigation:navigation-compose
 firebase-analytics = { module = "com.google.firebase:firebase-analytics" }
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebase-bom" }
 facebook-android = { module = "com.facebook.android:facebook-android-sdk", version.ref = "facebook-android-sdk" }
+gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
+guava = { module = "com.google.guava:guava", version.ref = "guava" }
 foundation = { module = "androidx.compose.foundation:foundation", version.ref = "foundation" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit-bom" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junit-jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines-core" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinx-coroutines-core" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization-json" }
@@ -79,7 +85,6 @@ androidx-fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", ve
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

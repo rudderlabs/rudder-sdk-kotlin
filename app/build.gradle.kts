@@ -3,7 +3,6 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
@@ -71,11 +70,6 @@ android {
         sourceCompatibility = RudderStackBuildConfig.Build.JAVA_VERSION
         targetCompatibility = RudderStackBuildConfig.Build.JAVA_VERSION
     }
-    kotlin {
-        compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget(RudderStackBuildConfig.Build.JVM_TARGET))
-        }
-    }
     buildFeatures {
         buildConfig = true
         compose = true
@@ -84,6 +78,12 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget(RudderStackBuildConfig.Build.JVM_TARGET))
     }
 }
 
@@ -124,4 +124,5 @@ dependencies {
     testImplementation(libs.navigation.runtime)
 
     testRuntimeOnly(libs.junit.jupiter.engine)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }

@@ -78,7 +78,7 @@ class FacebookPomVerificationTest {
           <dependencies>
             <dependency>
               <groupId>org.jetbrains.kotlin</groupId>
-              <artifactId>kotlin-stdlib-jdk8</artifactId>
+              <artifactId>kotlin-stdlib</artifactId>
               <version>x.y.z</version>
               <scope>compile</scope>
             </dependency>
@@ -98,6 +98,12 @@ class FacebookPomVerificationTest {
               <groupId>com.facebook.android</groupId>
               <artifactId>facebook-android-sdk</artifactId>
               <version>[x.y.z, x.y.z)</version>
+              <scope>runtime</scope>
+            </dependency>
+            <dependency>
+              <groupId>com.google.code.gson</groupId>
+              <artifactId>gson</artifactId>
+              <version>x.y.z</version>
               <scope>runtime</scope>
             </dependency>
           </dependencies>
