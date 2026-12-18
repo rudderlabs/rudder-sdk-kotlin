@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+# [1.11.1](https://github.com/rudderlabs/rudder-sdk-kotlin/compare/com.rudderstack.sdk.kotlin.core@v1.11.0...com.rudderstack.sdk.kotlin.core@v1.11.1) (2026-12-16)
+
+## Bug Fixes
+
+- **core:** Keep the call order of gated store jobs ([2591ef7](https://github.com/rudderlabs/rudder-sdk-kotlin/commit/2591ef775f6b5348e16f314fd2b4d2fe8dda04ef))
+- **core:** Wait for whole store jobs and copy identity only from a shared store ([a2bb169](https://github.com/rudderlabs/rudder-sdk-kotlin/commit/a2bb169ec021cdb9fbf2030bdcbe429f4b5918f7))
+- **core:** Keep gated writes when a waiting instance shuts down ([2e17da4](https://github.com/rudderlabs/rudder-sdk-kotlin/commit/2e17da4454e8eb488b04371950a93637bc1d9072))
+- **core:** Gate store writes until the previous instance closes it ([a5f9df9](https://github.com/rudderlabs/rudder-sdk-kotlin/commit/a5f9df9b9df0a582c003dcf8ead7c9d239498ed2))
+- **core:** Keep the old constructor signature for binary compatibility ([e6654a5](https://github.com/rudderlabs/rudder-sdk-kotlin/commit/e6654a554aed3745497d248438d8df97c742c3b0))
+- **core:** Store queued events before shutdown cancels the scope ([6aa1587](https://github.com/rudderlabs/rudder-sdk-kotlin/commit/6aa1587b70670eb3029677c10faf26ad6b166d63))
+- **core:** Release the write key only after the store closes ([df1e6c4](https://github.com/rudderlabs/rudder-sdk-kotlin/commit/df1e6c49e3fe98e2cc8b07c5754ef86204ed8feb))
+
+## Refactors
+
+- **core:** Simplify the write-key wait and shutdown drain ([e175f6b](https://github.com/rudderlabs/rudder-sdk-kotlin/commit/e175f6b45e435a22e89d9e66799fb1c5ecc0d2ec))
+
+
 # [1.11.0](https://github.com/rudderlabs/rudder-sdk-kotlin/compare/com.rudderstack.sdk.kotlin.core@v1.10.0...com.rudderstack.sdk.kotlin.core@v1.11.0) (2026-11-26)
 
 ## Features

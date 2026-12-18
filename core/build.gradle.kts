@@ -46,8 +46,8 @@ tasks {
 
 // Task to generate a Kotlin file with version constants
 tasks.register("generateVersionConstants") {
-    val outputDir = layout.buildDirectory.dir("generated/source/version")
-    val outputFile = layout.buildDirectory.file("generated/source/version/VersionConstants.kt")
+    val outputDir = layout.buildDirectory.dir("generated/versionConstants/source/version")
+    val outputFile = layout.buildDirectory.file("generated/versionConstants/source/version/VersionConstants.kt")
 
     outputs.file(outputFile)
 
@@ -72,7 +72,7 @@ tasks.named("compileKotlin") {
 }
 
 // Include the generated source folder in the source set
-sourceSets["main"].java.srcDir(layout.buildDirectory.dir("generated"))
+sourceSets["main"].java.srcDir(layout.buildDirectory.dir("generated/versionConstants"))
 
 detekt {
     config.setFrom("$rootDir/config/detekt/detekt.yml")
