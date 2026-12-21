@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Publishes a single module to Maven via Gradle.
+# Publishes one or more modules to Maven in one Gradle build.
 #
 # Usage:
-#   publish-module.sh <module> <mode> [snapshotModules]
+#   publish-module.sh <modules> <mode> [snapshotModules]
 #
-#   module          — module name (e.g. "adjust", "core", "android")
+#   modules         — comma-separated module names (e.g. "adjust" or "core,android")
 #   mode            — "snapshot" or "release"
 #   snapshotModules — comma-separated list of snapshot modules (snapshot mode only,
 #                     e.g. "core,android,adjust")
+#
+# A release build opens one staging repository, so all modules of a release must share one group ID.
 
 set -euo pipefail
 
@@ -15,12 +17,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=./common.sh
 source "${SCRIPT_DIR}/common.sh"
 
-module="${1:-}"
+modules="${1:-}"
 mode="${2:-}"
 snapshot_modules="${3:-}"
 
-if [[ -z "$module" ]]; then
-    echo "Error: module name is required as \$1" >&2
+if [[ -z "$modules" ]]; then
+    echo "Error: module names are required as \$1" >&2
     exit 1
 fi
 
@@ -34,14 +36,19 @@ if [[ "$mode" != "snapshot" && "$mode" != "release" ]]; then
     exit 1
 fi
 
-gradle_path="$(module_to_gradle_path "$module")"
+publish_tasks=()
+IFS=',' read -r -a module_list <<< "$modules"
+for module in "${module_list[@]}"; do
+    gradle_path="$(module_to_gradle_path "$module")"
+    publish_tasks+=("${gradle_path}:publishToSonatype")
+done
 
 case "$mode" in
     snapshot)
-        ./gradlew "${gradle_path}:publishToSonatype" -PsnapshotModules="${snapshot_modules}"
+        ./gradlew "${publish_tasks[@]}" -PsnapshotModules="${snapshot_modules}"
         ;;
     release)
-        ./gradlew "${gradle_path}:publishToSonatype" -Prelease closeAndReleaseSonatypeStagingRepository
+        ./gradlew "${publish_tasks[@]}" -Prelease closeAndReleaseSonatypeStagingRepository
         ;;
     *)
         echo "Error: unexpected mode: ${mode}" >&2
