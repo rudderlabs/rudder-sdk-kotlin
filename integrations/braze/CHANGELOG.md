@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+# [3.0.1](https://github.com/rudderlabs/rudder-sdk-kotlin/compare/com.rudderstack.integration.kotlin.braze@v3.0.0...com.rudderstack.integration.kotlin.braze@v3.0.1) (2026-12-16)
+
+## Dependency Updates
+
+- The following workspace dependencies were updated
+  - dependencies
+    - @rudderstack/android bumped from 2.3.1 to 2.3.2
+
+
 # [3.0.0](https://github.com/rudderlabs/rudder-sdk-kotlin/compare/com.rudderstack.integration.kotlin.braze@v2.1.2...com.rudderstack.integration.kotlin.braze@v3.0.0) (2026-11-26)
 
 ## ⚠ Breaking Changes
