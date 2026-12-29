@@ -1,0 +1,89 @@
+package com.rudderstack.sdk.kotlin.android.storage
+
+import android.app.Application
+import android.content.Context
+import android.content.SharedPreferences
+import android.util.Base64
+import androidx.core.content.edit
+import com.rudderstack.sdk.kotlin.android.utils.UniqueIdProvider
+import com.rudderstack.sdk.kotlin.core.internals.logger.Logger
+import com.rudderstack.sdk.kotlin.core.internals.models.emptyJsonObject
+import com.rudderstack.sdk.kotlin.core.internals.storage.StorageKeys
+import com.rudderstack.sdk.kotlin.core.internals.utils.LenientJson
+import com.rudderstack.sdk.kotlin.core.internals.utils.toAndroidPrefsKey
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import java.io.File
+
+private const val LEGACY_PREFS = "rl_prefs"
+private const val LEGACY_FLUSH_CONFIG_FILE = "RudderFlushConfig"
+private const val LEGACY_ANONYMOUS_ID = "rl_anonymous_id_key"
+private const val LEGACY_TRAITS = "rl_traits"
+private const val LEGACY_OPT_OUT = "rl_opt_status"
+private const val LEGACY_APP_VERSION = "rl_application_version_key"
+private const val LEGACY_APP_BUILD = "rl_application_build_key"
+private const val LEGACY_APP_BUILD_BEFORE_1_6 = "rl_application_info_key"
+private const val ANONYMOUS_ID_TRAIT = "anonymousId"
+private const val USER_ID_TRAIT = "userId"
+private const val ID_TRAIT = "id"
+
+/** Copies the user of the legacy `rudder-sdk-android` into the empty store of [writeKey]. Call it before the SDK reads that store. */
+@Suppress("TooGenericExceptionCaught")
+internal fun migrateLegacyUser(application: Application, writeKey: String, collectDeviceId: Boolean, logger: Logger) {
+    try {
+        val store = application.getSharedPreferences(RUDDER_PREFS.toAndroidPrefsKey(writeKey), Context.MODE_PRIVATE)
+        if (store.all.isNotEmpty()) return
+
+        val legacy = application.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE).all
+        val traits = parseTraits(legacy[LEGACY_TRAITS] as? String)
+        val anonymousId = legacy[LEGACY_ANONYMOUS_ID] as? String ?: traits.text(ANONYMOUS_ID_TRAIT) ?: return
+        if (legacy[LEGACY_OPT_OUT] == true) {
+            logger.info("LegacyUserMigration: The user opted out in the legacy SDK, so the SDK starts with a new user.")
+            return
+        }
+        if (!legacySdkUsed(writeKey, application)) {
+            logger.info("LegacyUserMigration: The legacy SDK used another write key, so its user does not move to this one.")
+            return
+        }
+
+        // The legacy SDK applies the same rule: without device ID collection, an anonymous ID must not be the device ID.
+        val isBlockedDeviceId = !collectDeviceId && anonymousId == UniqueIdProvider.getDeviceId(application)
+        store.edit {
+            if (!isBlockedDeviceId) putString(StorageKeys.ANONYMOUS_ID.key, anonymousId)
+            putIdentity(traits)
+            putAppVersion(legacy)
+        }
+        logger.info("LegacyUserMigration: The user of the legacy SDK moved to this SDK.")
+    } catch (e: Exception) {
+        logger.error("LegacyUserMigration: The user of the legacy SDK did not move.", e)
+    }
+}
+
+private fun SharedPreferences.Editor.putIdentity(traits: JsonObject) {
+    val userId = traits.text(USER_ID_TRAIT) ?: traits.text(ID_TRAIT)
+    userId?.let { putString(StorageKeys.USER_ID.key, it) }
+    // The legacy SDK stores the user ID as `id` too. Any other `id` is a trait of the app.
+    val isIdCopy = userId != null && traits.text(ID_TRAIT) == userId
+    val customerTraits = traits - setOfNotNull(ANONYMOUS_ID_TRAIT, USER_ID_TRAIT, ID_TRAIT.takeIf { isIdCopy })
+    putString(StorageKeys.TRAITS.key, JsonObject(customerTraits).toString())
+}
+
+private fun SharedPreferences.Editor.putAppVersion(legacy: Map<String, *>) {
+    (legacy[LEGACY_APP_VERSION] as? String)?.let { putString(StorageKeys.APP_VERSION.key, it) }
+    ((legacy[LEGACY_APP_BUILD] ?: legacy[LEGACY_APP_BUILD_BEFORE_1_6]) as? Int)
+        ?.let { putLong(StorageKeys.APP_BUILD.key, it.toLong()) }
+}
+
+private fun parseTraits(json: String?): JsonObject =
+    json?.let { runCatching { LenientJson.parseToJsonElement(it) as? JsonObject }.getOrNull() } ?: emptyJsonObject
+
+private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.ifEmpty { null }
+
+// The legacy SDK stores its write key only inside the auth header of this file, after its first source config.
+private fun legacySdkUsed(writeKey: String, context: Context): Boolean {
+    val file = File(context.filesDir, LEGACY_FLUSH_CONFIG_FILE)
+    if (!file.isFile) return true
+    val authHeader = Base64.encodeToString("$writeKey:".toByteArray(), Base64.NO_WRAP)
+    return file.readText(Charsets.ISO_8859_1).contains(authHeader)
+}

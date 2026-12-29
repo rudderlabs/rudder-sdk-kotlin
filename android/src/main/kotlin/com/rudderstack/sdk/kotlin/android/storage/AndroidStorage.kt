@@ -16,7 +16,7 @@ import com.rudderstack.sdk.kotlin.core.internals.utils.appendWriteKey
 import com.rudderstack.sdk.kotlin.core.internals.utils.toAndroidPrefsKey
 import java.io.File
 
-private const val RUDDER_PREFS = "rl_prefs"
+internal const val RUDDER_PREFS = "rl_prefs"
 private const val DIRECTORY_NAME = "rudder-android-store"
 
 @Suppress("Detekt.TooManyFunctions")

@@ -31,6 +31,7 @@ import com.rudderstack.sdk.kotlin.android.plugins.screenrecording.ActivityTracki
 import com.rudderstack.sdk.kotlin.android.plugins.screenrecording.NavContext
 import com.rudderstack.sdk.kotlin.android.plugins.screenrecording.NavControllerTrackingPlugin
 import com.rudderstack.sdk.kotlin.android.plugins.sessiontracking.SessionTrackingPlugin
+import com.rudderstack.sdk.kotlin.android.storage.migrateLegacyUser
 import com.rudderstack.sdk.kotlin.android.storage.provideAndroidStorage
 import com.rudderstack.sdk.kotlin.core.Analytics
 import com.rudderstack.sdk.kotlin.core.internals.logger.LoggerAnalytics
@@ -81,6 +82,7 @@ class Analytics(
 ) : Platform, Analytics(
     configuration,
     analyticsConfiguration = provideAnalyticsConfiguration(configuration) { writeKey, logger ->
+        migrateLegacyUser(configuration.application, writeKey, configuration.collectDeviceId, logger)
         provideAndroidStorage(writeKey, configuration.application, PlatformType.Mobile, logger)
     },
 ) {
