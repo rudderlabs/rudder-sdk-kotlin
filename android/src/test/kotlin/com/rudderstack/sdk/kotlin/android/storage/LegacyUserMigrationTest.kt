@@ -18,10 +18,14 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.io.File
+import java.io.ObjectOutputStream
+import java.io.Serializable
 
 private const val WRITE_KEY = "key-1"
 private const val DEVICE_ID = "device-1"
 private const val LEGACY_USER_TRAITS = """{"anonymousId":"anon-1","id":"user-1","userId":"user-1","plan":"pro"}"""
+
+private class LegacyFlushConfig(val authHeaderString: String, val dataPlaneUrl: String) : Serializable
 
 class LegacyUserMigrationTest {
 
@@ -35,8 +39,8 @@ class LegacyUserMigrationTest {
     @BeforeEach
     fun setUp() {
         mockkStatic(Base64::class, Settings.Secure::class)
-        every { Base64.encodeToString(any(), Base64.NO_WRAP) } answers {
-            java.util.Base64.getEncoder().encodeToString(firstArg<ByteArray>())
+        every { Base64.encodeToString(any(), any()) } answers {
+            encodeHeader(firstArg(), lineBreak = secondArg<Int>() == Base64.DEFAULT)
         }
         every { Settings.Secure.getString(any(), Settings.Secure.ANDROID_ID) } returns DEVICE_ID
         every { application.filesDir } returns filesDir
@@ -114,16 +118,45 @@ class LegacyUserMigrationTest {
     }
 
     @Test
-    fun `given another write key, an opt-out or no legacy data, when the migration runs, then nothing moves`() {
+    fun `given an unknown device ID, when device ID collection is off, then the whole user moves`() {
+        every { Settings.Secure.getString(any(), Settings.Secure.ANDROID_ID) } returns null
+        saveLegacyUser()
+
+        migrate(collectDeviceId = false)
+
+        assertEquals("anon-1", store[StorageKeys.ANONYMOUS_ID.key])
+    }
+
+    @Test
+    fun `given an empty anonymous ID, when the migration runs, then the ID in the traits moves`() {
+        saveLegacyUser(anonymousId = "")
+
+        migrate()
+
+        assertEquals("anon-1", store[StorageKeys.ANONYMOUS_ID.key])
+    }
+
+    @ParameterizedTest
+    @CsvSource("key-1, false, true", "key-1, true, true", "key-2, false, false", "abckey-1, false, false")
+    fun `given a stored write key, when the migration runs, then the user moves only to the same write key`(
+        legacyWriteKey: String,
+        headerHasLineBreak: Boolean,
+        moves: Boolean,
+    ) {
+        saveLegacyUser()
+        saveLegacyWriteKey(legacyWriteKey, headerHasLineBreak)
+
+        migrate()
+
+        assertEquals(moves, store.isNotEmpty())
+    }
+
+    @Test
+    fun `given an opt-out or no legacy data, when the migration runs, then nothing moves`() {
         migrate()
         assertEquals(emptyMap<String, Any>(), store)
 
         saveLegacyUser()
-        saveLegacyWriteKey("key-2")
-        migrate()
-        assertEquals(emptyMap<String, Any>(), store)
-
-        saveLegacyWriteKey(WRITE_KEY)
         legacy["rl_opt_status"] = true
         migrate()
         assertEquals(emptyMap<String, Any>(), store)
@@ -149,10 +182,15 @@ class LegacyUserMigrationTest {
         legacy["rl_application_build_key"] = 7
     }
 
-    private fun saveLegacyWriteKey(writeKey: String) {
-        val authHeader = java.util.Base64.getEncoder().encodeToString("$writeKey:".toByteArray())
-        File(filesDir, "RudderFlushConfig").writeText("serialized object, $authHeader, more fields")
+    private fun saveLegacyWriteKey(writeKey: String, headerHasLineBreak: Boolean = false) {
+        val authHeader = encodeHeader("$writeKey:".toByteArray(), headerHasLineBreak)
+        ObjectOutputStream(File(filesDir, "RudderFlushConfig").outputStream()).use {
+            it.writeObject(LegacyFlushConfig(authHeader, "https://example.com"))
+        }
     }
+
+    private fun encodeHeader(bytes: ByteArray, lineBreak: Boolean): String =
+        java.util.Base64.getEncoder().encodeToString(bytes) + if (lineBreak) "\n" else ""
 
     private fun preferences(values: MutableMap<String, Any>): SharedPreferences {
         val editor = mockk<SharedPreferences.Editor>(relaxed = true)

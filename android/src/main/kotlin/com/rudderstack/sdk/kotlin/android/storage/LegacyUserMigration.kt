@@ -29,6 +29,7 @@ private const val USER_ID_TRAIT = "userId"
 private const val ID_TRAIT = "id"
 
 /** Copies the user of the legacy `rudder-sdk-android` into the empty store of [writeKey]. Call it before the SDK reads that store. */
+@Synchronized
 @Suppress("TooGenericExceptionCaught")
 internal fun migrateLegacyUser(application: Application, writeKey: String, collectDeviceId: Boolean, logger: Logger) {
     try {
@@ -37,7 +38,9 @@ internal fun migrateLegacyUser(application: Application, writeKey: String, colle
 
         val legacy = application.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE).all
         val traits = parseTraits(legacy[LEGACY_TRAITS] as? String)
-        val anonymousId = legacy[LEGACY_ANONYMOUS_ID] as? String ?: traits.text(ANONYMOUS_ID_TRAIT) ?: return
+        val anonymousId = (legacy[LEGACY_ANONYMOUS_ID] as? String)?.ifEmpty { null }
+            ?: traits.text(ANONYMOUS_ID_TRAIT)
+            ?: return
         if (legacy[LEGACY_OPT_OUT] == true) {
             logger.info("LegacyUserMigration: The user opted out in the legacy SDK, so the SDK starts with a new user.")
             return
@@ -84,6 +87,11 @@ private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive
 private fun legacySdkUsed(writeKey: String, context: Context): Boolean {
     val file = File(context.filesDir, LEGACY_FLUSH_CONFIG_FILE)
     if (!file.isFile) return true
-    val authHeader = Base64.encodeToString("$writeKey:".toByteArray(), Base64.NO_WRAP)
-    return file.readText(Charsets.ISO_8859_1).contains(authHeader)
+    val content = file.readText(Charsets.ISO_8859_1)
+    // Old versions of the legacy SDK encoded the header with a line break at the end.
+    return listOf(Base64.NO_WRAP, Base64.DEFAULT).any { flags ->
+        val authHeader = Base64.encodeToString("$writeKey:".toByteArray(), flags)
+        // Java serialization writes the length first, so this does not match the end of a longer header.
+        content.contains("\u0000${authHeader.length.toChar()}$authHeader")
+    }
 }
