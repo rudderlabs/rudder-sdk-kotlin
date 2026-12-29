@@ -51,6 +51,7 @@ jobs:
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
           fetch-depth: 0  # Shallow clones should be disabled for better analysis
+          persist-credentials: false
 
       - name: Run SonarCloud Analysis
         uses: ./.github/actions/sonarcloud-analysis
@@ -77,6 +78,7 @@ jobs:
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
           fetch-depth: 0  # Fetch all history for detecting changes
+          persist-credentials: false
 
       - name: Setup and List Modules
         id: setup
@@ -99,6 +101,7 @@ jobs:
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Run Detekt
         uses: ./.github/actions/detekt-check
@@ -122,6 +125,7 @@ jobs:
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Run Lint
         uses: ./.github/actions/lint-check
@@ -145,6 +149,7 @@ jobs:
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Run Tests
         uses: ./.github/actions/test-check
@@ -169,6 +174,7 @@ jobs:
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Build Modules
         uses: ./.github/actions/build-check
@@ -196,6 +202,8 @@ jobs:
 
       - name: Checkout code
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
 
       - name: Check all required jobs and send Slack notification
         run: |
