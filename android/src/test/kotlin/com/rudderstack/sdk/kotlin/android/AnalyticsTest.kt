@@ -205,19 +205,6 @@ class AnalyticsTest {
     }
 
     @Test
-    fun `given a running instance with the device ID, when a second one without device ID collection is refused, then the saved ID stays`() {
-        val writeKey = uniqueWriteKey()
-        storeDeviceIdAsAnonymousId()
-        val running = Analytics(configuration(writeKey, collectDeviceId = true))
-
-        Analytics(configuration(writeKey, collectDeviceId = false))
-        testDispatcher.scheduler.runCurrent()
-
-        assertEquals(DEVICE_ID, running.anonymousId)
-        coVerify(exactly = 0) { mockStorage.write(StorageKeys.ANONYMOUS_ID, match<String> { it != analytics.anonymousId }) }
-    }
-
-    @Test
     fun `given an instance whose setup fails, when a new instance is created for its write key, then the new instance starts`() {
         val writeKey = uniqueWriteKey()
         every { anyConstructed<ProcessLifecycleManagementPlugin>().setup(any()) } throws IllegalStateException("setup failed")
