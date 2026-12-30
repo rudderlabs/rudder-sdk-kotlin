@@ -25,8 +25,8 @@ internal object UniqueIdProvider {
      */
     @SuppressLint("HardwareIds")
     internal fun getDeviceId(application: Application): String? {
-        val androidId = Settings.Secure.getString(application.contentResolver, Settings.Secure.ANDROID_ID)
-        val isInvalidId = androidId.isEmpty() ||
+        val androidId: String? = Settings.Secure.getString(application.contentResolver, Settings.Secure.ANDROID_ID)
+        val isInvalidId = androidId.isNullOrEmpty() ||
             androidId == "9774d56d682e549c" ||
             androidId == "unknown" ||
             androidId == "000000000000000"

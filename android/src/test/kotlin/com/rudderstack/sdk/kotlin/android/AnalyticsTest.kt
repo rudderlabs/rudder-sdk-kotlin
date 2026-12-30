@@ -10,6 +10,7 @@ import com.rudderstack.sdk.kotlin.android.plugins.DeviceInfoPlugin
 import com.rudderstack.sdk.kotlin.android.plugins.SourceConfigRefreshPlugin
 import com.rudderstack.sdk.kotlin.android.plugins.lifecyclemanagment.ActivityLifecycleManagementPlugin
 import com.rudderstack.sdk.kotlin.android.plugins.lifecyclemanagment.ProcessLifecycleManagementPlugin
+import com.rudderstack.sdk.kotlin.android.utils.UniqueIdProvider
 import com.rudderstack.sdk.kotlin.android.utils.uniqueWriteKey
 import com.rudderstack.sdk.kotlin.core.AnalyticsConfiguration
 import com.rudderstack.sdk.kotlin.core.internals.logger.Logger
@@ -36,6 +37,7 @@ import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -48,6 +50,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
@@ -61,6 +64,7 @@ private const val NEW_SESSION_ID: Long = 9876543210L
 private const val TRACK_EVENT_NAME = "Track event 1"
 private const val NEW_EVENT_NAME = "New Event Name"
 private const val USER_ID = "test-user-id"
+private const val DEVICE_ID = "device-1"
 private val TRAITS = buildJsonObject { put("name", "Test User"); put("email", "test@example.com") }
 
 class AnalyticsTest {
@@ -145,6 +149,20 @@ class AnalyticsTest {
     fun tearDown() {
         // Although we don't need this in the current test class, it is needed due to the know issue with the use of Dispatchers.main.
         Dispatchers.resetMain()
+        unmockkObject(UniqueIdProvider)
+    }
+
+    private fun configuration(writeKey: String, collectDeviceId: Boolean) = Configuration(
+        application = mockApplication,
+        writeKey = writeKey,
+        dataPlaneUrl = "<data_plane_url>",
+        collectDeviceId = collectDeviceId,
+    )
+
+    private fun storeDeviceIdAsAnonymousId() {
+        mockkObject(UniqueIdProvider)
+        every { UniqueIdProvider.getDeviceId(any()) } returns DEVICE_ID
+        every { mockStorage.readString(StorageKeys.ANONYMOUS_ID, any()) } returns DEVICE_ID
     }
 
     @Test
@@ -155,6 +173,35 @@ class AnalyticsTest {
         verify(exactly = 1) { mockLogger.error(match { it.contains("already runs in this process") }, any()) }
         verify(exactly = 1) { mockAnalyticsConfiguration.sourceConfigManager = any() }
         verify(exactly = 1) { anyConstructed<ProcessLifecycleManagementPlugin>().setup(any()) }
+    }
+
+    @Test
+    fun `given the device ID as anonymous ID, when an instance without device ID collection starts, then only the anonymous ID changes`() {
+        storeDeviceIdAsAnonymousId()
+        every { mockStorage.readString(StorageKeys.USER_ID, any()) } returns USER_ID
+
+        val started = Analytics(configuration(uniqueWriteKey(), collectDeviceId = false))
+        testDispatcher.scheduler.runCurrent()
+
+        assertNotEquals(DEVICE_ID, started.anonymousId)
+        assertEquals(USER_ID, started.userId)
+        coVerify { mockStorage.write(StorageKeys.ANONYMOUS_ID, started.anonymousId!!) }
+    }
+
+    @Test
+    fun `given an instance that still closes its store, when the next one starts without device ID collection, then only the anonymous ID changes`() {
+        val writeKey = uniqueWriteKey()
+        storeDeviceIdAsAnonymousId()
+        val closing = Analytics(configuration(writeKey, collectDeviceId = true))
+        closing.identify(USER_ID, TRAITS)
+        closing.shutdown()
+
+        val next = Analytics(configuration(writeKey, collectDeviceId = false))
+
+        assertNotNull(next.anonymousId)
+        assertNotEquals(DEVICE_ID, next.anonymousId)
+        assertEquals(USER_ID, next.userId)
+        assertEquals(TRAITS, next.traits)
     }
 
     @Test
