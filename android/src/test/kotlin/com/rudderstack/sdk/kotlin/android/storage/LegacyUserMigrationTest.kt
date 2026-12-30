@@ -38,6 +38,7 @@ class LegacyUserMigrationTest {
     private val legacy = mutableMapOf<String, Any>()
     private val store = mutableMapOf<String, Any>()
     private val otherStore = mutableMapOf<String, Any>()
+    private val writtenTexts = mutableListOf<String>()
 
     @BeforeEach
     fun setUp() {
@@ -112,26 +113,23 @@ class LegacyUserMigrationTest {
     }
 
     @Test
-    fun `given the device ID as anonymous ID, when device ID collection is off, then only the anonymous ID stays behind`() {
+    fun `given the device ID as anonymous ID, when device ID collection is off, then the SDK never writes it`() {
         saveLegacyUser(anonymousId = DEVICE_ID)
 
         migrate(collectDeviceId = false)
 
-        assertEquals(null, store[StorageKeys.ANONYMOUS_ID.key])
+        assertEquals(false, DEVICE_ID in writtenTexts)
         assertEquals("user-1", store[StorageKeys.USER_ID.key])
     }
 
     @Test
-    fun `given a migrated device ID, when a later launch turns device ID collection off, then only the anonymous ID goes`() {
+    fun `given a migrated device ID, when a second instance turns device ID collection off, then the migration does not change the store`() {
         saveLegacyUser(anonymousId = DEVICE_ID)
         migrate()
-        assertEquals(DEVICE_ID, store[StorageKeys.ANONYMOUS_ID.key])
 
         migrate(collectDeviceId = false)
 
-        assertEquals(null, store[StorageKeys.ANONYMOUS_ID.key])
-        assertEquals("user-1", store[StorageKeys.USER_ID.key])
-        assertEquals("""{"plan":"pro"}""", store[StorageKeys.TRAITS.key])
+        assertEquals(DEVICE_ID, store[StorageKeys.ANONYMOUS_ID.key])
     }
 
     @ParameterizedTest
@@ -250,7 +248,10 @@ class LegacyUserMigrationTest {
 
     private fun preferences(values: MutableMap<String, Any>): SharedPreferences {
         val editor = mockk<SharedPreferences.Editor>(relaxed = true)
-        every { editor.putString(any(), any()) } answers { editor.also { values[firstArg()] = secondArg<String>() } }
+        every { editor.putString(any(), any()) } answers {
+            writtenTexts += secondArg<String>()
+            editor.also { values[firstArg()] = secondArg<String>() }
+        }
         every { editor.putLong(any(), any()) } answers { editor.also { values[firstArg()] = secondArg<Long>() } }
         every { editor.remove(any()) } answers { editor.also { values.remove(firstArg<String>()) } }
         return mockk {

@@ -37,11 +37,12 @@ internal fun migrateLegacyUser(application: Application, writeKey: String, colle
         val store = application.getSharedPreferences(RUDDER_PREFS.toAndroidPrefsKey(writeKey), Context.MODE_PRIVATE)
         val legacyStore = application.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
         if (canClaimLegacyUser(legacyStore.all, writeKey, application)) {
-            if (store.all.isEmpty()) store.copyLegacyUser(legacyStore.all, logger)
+            // Legacy versions before 1.18 used the device ID as the anonymous ID.
+            val blockedAnonymousId = if (collectDeviceId) null else UniqueIdProvider.getDeviceId(application)
+            if (store.all.isEmpty()) store.copyLegacyUser(legacyStore.all, blockedAnonymousId, logger)
             // Written last and outside the new store, so a lost write runs this again, and a store cleanup does not.
             legacyStore.edit { putString(LEGACY_USER_CLAIMED_BY, writeKey) }
         }
-        if (!collectDeviceId) store.removeDeviceIdAsAnonymousId(application)
     } catch (e: Exception) {
         logger.error("LegacyUserMigration: The user of the legacy SDK did not move.", e)
     }
@@ -50,23 +51,17 @@ internal fun migrateLegacyUser(application: Application, writeKey: String, colle
 private fun canClaimLegacyUser(legacy: Map<String, *>, writeKey: String, context: Context): Boolean =
     LEGACY_USER_CLAIMED_BY !in legacy && legacyAnonymousId(legacy) != null && legacySdkUsed(writeKey, context)
 
-private fun SharedPreferences.copyLegacyUser(legacy: Map<String, *>, logger: Logger) {
+private fun SharedPreferences.copyLegacyUser(legacy: Map<String, *>, blockedAnonymousId: String?, logger: Logger) {
     if (legacy[LEGACY_OPT_OUT] == true) {
         logger.info("LegacyUserMigration: The user opted out in the legacy SDK, so the SDK starts with a new user.")
         return
     }
     edit {
-        putString(StorageKeys.ANONYMOUS_ID.key, legacyAnonymousId(legacy))
+        legacyAnonymousId(legacy)?.takeIf { it != blockedAnonymousId }?.let { putString(StorageKeys.ANONYMOUS_ID.key, it) }
         putIdentity(parseTraits(legacy[LEGACY_TRAITS] as? String))
         putAppVersion(legacy)
     }
     logger.info("LegacyUserMigration: The user of the legacy SDK moved to this SDK.")
-}
-
-// Legacy versions before 1.18 used the device ID as the anonymous ID. The SDK then creates a new anonymous ID.
-private fun SharedPreferences.removeDeviceIdAsAnonymousId(application: Application) {
-    val anonymousId = getString(StorageKeys.ANONYMOUS_ID.key, null) ?: return
-    if (anonymousId == UniqueIdProvider.getDeviceId(application)) edit { remove(StorageKeys.ANONYMOUS_ID.key) }
 }
 
 private fun legacyAnonymousId(legacy: Map<String, *>): String? = (legacy[LEGACY_ANONYMOUS_ID] as? String)?.ifEmpty { null }

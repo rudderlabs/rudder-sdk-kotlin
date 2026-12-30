@@ -3,6 +3,7 @@
 package com.rudderstack.sdk.kotlin.android
 
 import android.app.Activity
+import android.app.Application
 import androidx.navigation.NavController
 import androidx.navigation.NavController.OnDestinationChangedListener
 import com.rudderstack.sdk.kotlin.android.connectivity.AndroidConnectivityObserverPlugin
@@ -33,9 +34,11 @@ import com.rudderstack.sdk.kotlin.android.plugins.screenrecording.NavControllerT
 import com.rudderstack.sdk.kotlin.android.plugins.sessiontracking.SessionTrackingPlugin
 import com.rudderstack.sdk.kotlin.android.storage.migrateLegacyUser
 import com.rudderstack.sdk.kotlin.android.storage.provideAndroidStorage
+import com.rudderstack.sdk.kotlin.android.utils.UniqueIdProvider
 import com.rudderstack.sdk.kotlin.core.Analytics
 import com.rudderstack.sdk.kotlin.core.internals.logger.LoggerAnalytics
 import com.rudderstack.sdk.kotlin.core.internals.models.SDKManagedContextKey
+import com.rudderstack.sdk.kotlin.core.internals.models.reset.ResetEntries
 import com.rudderstack.sdk.kotlin.core.internals.models.reset.ResetOptions
 import com.rudderstack.sdk.kotlin.core.internals.platform.Platform
 import com.rudderstack.sdk.kotlin.core.internals.platform.PlatformType
@@ -111,7 +114,10 @@ class Analytics(
                 )
             }
             // A failed start shuts the instance down, so it does not keep the write key.
-            runCatching { setup() }.onFailure { shutdown() }.getOrThrow()
+            runCatching {
+                if (!configuration.collectDeviceId) replaceDeviceIdAsAnonymousId(configuration.application)
+                setup()
+            }.onFailure { shutdown() }.getOrThrow()
             RunningWriteKeys.markStarted(this)
         }
     }
@@ -369,6 +375,13 @@ class Analytics(
         setupSourceConfig()
         // Added after setupSourceConfig, because the lifecycle replays onStart to a new observer at once.
         add(SourceConfigRefreshPlugin())
+    }
+
+    // Only a running instance does this, because the identity can come from a closing instance and not from the store.
+    private fun replaceDeviceIdAsAnonymousId(application: Application) {
+        if (anonymousId == UniqueIdProvider.getDeviceId(application)) {
+            super.reset(ResetOptions(ResetEntries(anonymousId = true, userId = false, traits = false)))
+        }
     }
 
     override fun getPlatformType(): PlatformType = PlatformType.Mobile
