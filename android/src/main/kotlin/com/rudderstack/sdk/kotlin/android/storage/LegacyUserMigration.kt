@@ -23,7 +23,7 @@ private const val LEGACY_TRAITS = "rl_traits"
 private const val LEGACY_OPT_OUT = "rl_opt_status"
 private const val LEGACY_APP_VERSION = "rl_application_version_key"
 private const val LEGACY_APP_BUILD = "rl_application_build_key"
-private const val LEGACY_APP_BUILD_BEFORE_1_6 = "rl_application_info_key"
+private const val LEGACY_APP_BUILD_BEFORE_1_5_2 = "rl_application_info_key"
 private const val ANONYMOUS_ID_TRAIT = "anonymousId"
 private const val USER_ID_TRAIT = "userId"
 private const val ID_TRAIT = "id"
@@ -74,7 +74,7 @@ private fun SharedPreferences.Editor.putIdentity(traits: JsonObject) {
 
 private fun SharedPreferences.Editor.putAppVersion(legacy: Map<String, *>) {
     (legacy[LEGACY_APP_VERSION] as? String)?.let { putString(StorageKeys.APP_VERSION.key, it) }
-    ((legacy[LEGACY_APP_BUILD] ?: legacy[LEGACY_APP_BUILD_BEFORE_1_6]) as? Int)
+    ((legacy[LEGACY_APP_BUILD] ?: legacy[LEGACY_APP_BUILD_BEFORE_1_5_2]) as? Int)
         ?.let { putLong(StorageKeys.APP_BUILD.key, it.toLong()) }
 }
 

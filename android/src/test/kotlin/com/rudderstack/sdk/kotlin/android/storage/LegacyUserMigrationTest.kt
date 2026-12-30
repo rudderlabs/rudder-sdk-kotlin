@@ -97,7 +97,7 @@ class LegacyUserMigrationTest {
     }
 
     @Test
-    fun `given data of a version before 1_6, when the migration runs, then the ID in the traits and the old build key are used`() {
+    fun `given data of a version before 1_5_2, when the migration runs, then the ID in the traits and the old build key are used`() {
         legacy["rl_traits"] = LEGACY_USER_TRAITS
         legacy["rl_application_info_key"] = 7
 
