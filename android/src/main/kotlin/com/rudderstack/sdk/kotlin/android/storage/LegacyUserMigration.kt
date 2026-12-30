@@ -24,44 +24,53 @@ private const val LEGACY_OPT_OUT = "rl_opt_status"
 private const val LEGACY_APP_VERSION = "rl_application_version_key"
 private const val LEGACY_APP_BUILD = "rl_application_build_key"
 private const val LEGACY_APP_BUILD_BEFORE_1_5_2 = "rl_application_info_key"
+private const val LEGACY_USER_CLAIMED_BY = "rudder_user_claimed_by"
 private const val ANONYMOUS_ID_TRAIT = "anonymousId"
 private const val USER_ID_TRAIT = "userId"
 private const val ID_TRAIT = "id"
 
-/** Copies the user of the legacy `rudder-sdk-android` into the empty store of [writeKey]. Call it before the SDK reads that store. */
+/** Copies the user of the legacy `rudder-sdk-android` into the empty store of [writeKey], once for each app. Call it before the SDK reads that store. */
 @Synchronized
 @Suppress("TooGenericExceptionCaught")
 internal fun migrateLegacyUser(application: Application, writeKey: String, collectDeviceId: Boolean, logger: Logger) {
     try {
         val store = application.getSharedPreferences(RUDDER_PREFS.toAndroidPrefsKey(writeKey), Context.MODE_PRIVATE)
-        if (store.all.isNotEmpty()) return
-
-        val legacy = application.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE).all
-        val traits = parseTraits(legacy[LEGACY_TRAITS] as? String)
-        val anonymousId = (legacy[LEGACY_ANONYMOUS_ID] as? String)?.ifEmpty { null }
-            ?: traits.text(ANONYMOUS_ID_TRAIT)
-            ?: return
-        if (legacy[LEGACY_OPT_OUT] == true) {
-            logger.info("LegacyUserMigration: The user opted out in the legacy SDK, so the SDK starts with a new user.")
-            return
+        val legacyStore = application.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
+        if (canClaimLegacyUser(legacyStore.all, writeKey, application)) {
+            if (store.all.isEmpty()) store.copyLegacyUser(legacyStore.all, logger)
+            // Written last and outside the new store, so a lost write runs this again, and a store cleanup does not.
+            legacyStore.edit { putString(LEGACY_USER_CLAIMED_BY, writeKey) }
         }
-        if (!legacySdkUsed(writeKey, application)) {
-            logger.info("LegacyUserMigration: The legacy SDK used another write key, so its user does not move to this one.")
-            return
-        }
-
-        // The legacy SDK applies the same rule: without device ID collection, an anonymous ID must not be the device ID.
-        val isBlockedDeviceId = !collectDeviceId && anonymousId == UniqueIdProvider.getDeviceId(application)
-        store.edit {
-            if (!isBlockedDeviceId) putString(StorageKeys.ANONYMOUS_ID.key, anonymousId)
-            putIdentity(traits)
-            putAppVersion(legacy)
-        }
-        logger.info("LegacyUserMigration: The user of the legacy SDK moved to this SDK.")
+        if (!collectDeviceId) store.removeDeviceIdAsAnonymousId(application)
     } catch (e: Exception) {
         logger.error("LegacyUserMigration: The user of the legacy SDK did not move.", e)
     }
 }
+
+private fun canClaimLegacyUser(legacy: Map<String, *>, writeKey: String, context: Context): Boolean =
+    LEGACY_USER_CLAIMED_BY !in legacy && legacyAnonymousId(legacy) != null && legacySdkUsed(writeKey, context)
+
+private fun SharedPreferences.copyLegacyUser(legacy: Map<String, *>, logger: Logger) {
+    if (legacy[LEGACY_OPT_OUT] == true) {
+        logger.info("LegacyUserMigration: The user opted out in the legacy SDK, so the SDK starts with a new user.")
+        return
+    }
+    edit {
+        putString(StorageKeys.ANONYMOUS_ID.key, legacyAnonymousId(legacy))
+        putIdentity(parseTraits(legacy[LEGACY_TRAITS] as? String))
+        putAppVersion(legacy)
+    }
+    logger.info("LegacyUserMigration: The user of the legacy SDK moved to this SDK.")
+}
+
+// Legacy versions before 1.18 used the device ID as the anonymous ID. The SDK then creates a new anonymous ID.
+private fun SharedPreferences.removeDeviceIdAsAnonymousId(application: Application) {
+    val anonymousId = getString(StorageKeys.ANONYMOUS_ID.key, null) ?: return
+    if (anonymousId == UniqueIdProvider.getDeviceId(application)) edit { remove(StorageKeys.ANONYMOUS_ID.key) }
+}
+
+private fun legacyAnonymousId(legacy: Map<String, *>): String? = (legacy[LEGACY_ANONYMOUS_ID] as? String)?.ifEmpty { null }
+    ?: parseTraits(legacy[LEGACY_TRAITS] as? String).text(ANONYMOUS_ID_TRAIT)
 
 private fun SharedPreferences.Editor.putIdentity(traits: JsonObject) {
     val userId = traits.text(USER_ID_TRAIT) ?: traits.text(ID_TRAIT)

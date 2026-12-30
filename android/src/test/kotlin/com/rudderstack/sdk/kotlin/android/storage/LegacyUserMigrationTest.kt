@@ -17,11 +17,13 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
 import java.io.ObjectOutputStream
 import java.io.Serializable
 
 private const val WRITE_KEY = "key-1"
+private const val OTHER_WRITE_KEY = "key-9"
 private const val DEVICE_ID = "device-1"
 private const val LEGACY_USER_TRAITS = """{"anonymousId":"anon-1","id":"user-1","userId":"user-1","plan":"pro"}"""
 
@@ -35,6 +37,7 @@ class LegacyUserMigrationTest {
     private val application = mockk<Application>(relaxed = true)
     private val legacy = mutableMapOf<String, Any>()
     private val store = mutableMapOf<String, Any>()
+    private val otherStore = mutableMapOf<String, Any>()
 
     @BeforeEach
     fun setUp() {
@@ -46,6 +49,7 @@ class LegacyUserMigrationTest {
         every { application.filesDir } returns filesDir
         every { application.getSharedPreferences("rl_prefs", Context.MODE_PRIVATE) } returns preferences(legacy)
         every { application.getSharedPreferences("rl_prefs-$WRITE_KEY", Context.MODE_PRIVATE) } returns preferences(store)
+        every { application.getSharedPreferences("rl_prefs-$OTHER_WRITE_KEY", Context.MODE_PRIVATE) } returns preferences(otherStore)
     }
 
     @AfterEach
@@ -69,7 +73,7 @@ class LegacyUserMigrationTest {
             StorageKeys.APP_BUILD.key to 7L,
         )
         assertEquals(expected, store)
-        assertEquals(legacyBefore, legacy)
+        assertEquals(legacyBefore, legacy - "rudder_user_claimed_by")
     }
 
     @ParameterizedTest
@@ -114,6 +118,58 @@ class LegacyUserMigrationTest {
         migrate(collectDeviceId = false)
 
         assertEquals(null, store[StorageKeys.ANONYMOUS_ID.key])
+        assertEquals("user-1", store[StorageKeys.USER_ID.key])
+    }
+
+    @Test
+    fun `given a migrated device ID, when a later launch turns device ID collection off, then only the anonymous ID goes`() {
+        saveLegacyUser(anonymousId = DEVICE_ID)
+        migrate()
+        assertEquals(DEVICE_ID, store[StorageKeys.ANONYMOUS_ID.key])
+
+        migrate(collectDeviceId = false)
+
+        assertEquals(null, store[StorageKeys.ANONYMOUS_ID.key])
+        assertEquals("user-1", store[StorageKeys.USER_ID.key])
+        assertEquals("""{"plan":"pro"}""", store[StorageKeys.TRAITS.key])
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `given a moved user, when the store is deleted later, then the user does not come back for any write key`(hasLegacyWriteKey: Boolean) {
+        saveLegacyUser()
+        if (hasLegacyWriteKey) saveLegacyWriteKey(WRITE_KEY)
+        migrate()
+
+        store.clear()
+        migrate()
+        migrate(writeKey = OTHER_WRITE_KEY)
+
+        assertEquals(emptyMap<String, Any>(), store)
+        assertEquals(emptyMap<String, Any>(), otherStore)
+    }
+
+    @Test
+    fun `given a store that already has a user, when it is deleted later, then the legacy user does not move`() {
+        saveLegacyUser()
+        store[StorageKeys.ANONYMOUS_ID.key] = "anon-new"
+        migrate()
+
+        store.clear()
+        migrate()
+
+        assertEquals(emptyMap<String, Any>(), store)
+    }
+
+    @Test
+    fun `given another write key that starts first, when the legacy write key starts, then it still gets the user`() {
+        saveLegacyUser()
+        saveLegacyWriteKey(WRITE_KEY)
+
+        migrate(writeKey = OTHER_WRITE_KEY)
+        migrate()
+
+        assertEquals(emptyMap<String, Any>(), otherStore)
         assertEquals("user-1", store[StorageKeys.USER_ID.key])
     }
 
@@ -172,8 +228,8 @@ class LegacyUserMigrationTest {
         assertEquals(mapOf<String, Any>(StorageKeys.ANONYMOUS_ID.key to "anon-new"), store)
     }
 
-    private fun migrate(collectDeviceId: Boolean = true) =
-        migrateLegacyUser(application, WRITE_KEY, collectDeviceId, mockk(relaxed = true))
+    private fun migrate(writeKey: String = WRITE_KEY, collectDeviceId: Boolean = true) =
+        migrateLegacyUser(application, writeKey, collectDeviceId, mockk(relaxed = true))
 
     private fun saveLegacyUser(anonymousId: String = "anon-1", traits: String = LEGACY_USER_TRAITS) {
         legacy["rl_anonymous_id_key"] = anonymousId
@@ -196,8 +252,10 @@ class LegacyUserMigrationTest {
         val editor = mockk<SharedPreferences.Editor>(relaxed = true)
         every { editor.putString(any(), any()) } answers { editor.also { values[firstArg()] = secondArg<String>() } }
         every { editor.putLong(any(), any()) } answers { editor.also { values[firstArg()] = secondArg<Long>() } }
+        every { editor.remove(any()) } answers { editor.also { values.remove(firstArg<String>()) } }
         return mockk {
             every { all } answers { values.toMap() }
+            every { getString(any(), any()) } answers { values[firstArg()] as? String ?: secondArg() }
             every { edit() } returns editor
         }
     }
